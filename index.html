@@ -57,6 +57,7 @@
           <div><div class="text-[13px] font-semibold text-gray-400">지금까지 쓴 돈</div><div id="tot-out" class="text-lg font-extrabold text-gray-700"></div></div>
         </div>
       </section>
+      <div id="gift-box"></div>
       <div id="req-box"></div>
       <section class="card p-5">
         <div class="flex items-center justify-between mb-1">
@@ -250,7 +251,7 @@
   const OLD_DRIVE_NAME = 'ian_allowance_data.json';
   const MAP_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json';
   const OLD_CAT = {'엄마/아빠 용돈':'엄마·아빠 용돈','기타 수입':'기타로 받은 돈','장난감/레고':'장난감·레고','간식/음료':'간식·음료','책/보드게임':'책·보드게임','기타 지출':'기타로 쓴 돈'};
-  const emptyState = () => ({settings: {pin: '0000', pinUpdatedAt: 0}, transactions: [], requests: [], fx: []});
+  const emptyState = () => ({settings: {pin: '0000', pinUpdatedAt: 0}, transactions: [], requests: [], fx: [], gifts: []});
 
   let mode = 'KRW', parent = false, map = null;
   const $ = id => document.getElementById(id);
@@ -353,6 +354,8 @@
     $('tot-out').textContent = `-${fmt(L.tout)}원`;
     $('tx-count').textContent = `${S.transactions.filter(t => !t.deleted).length}건`;
 
+    renderGifts();
+
     // 사고 싶어요 요청
     const reqs = S.requests.slice().sort((a,b) => b.date.localeCompare(a.date));
     const pend = reqs.filter(r => r.status === 'PENDING');
@@ -403,6 +406,72 @@
     }).join('');
   }
   let ledgerCache = {after:{}};
+
+  // ---------- 보관 중인 상품권 (몇 장 있는지만 관리, 현금 잔액과 따로) ----------
+  const GIFT_BRANDS = ['롯데', '신세계', '현대', '갤러리아', 'AK'];
+  const GIFTS = () => (S.gifts || []).filter(g => !g.deleted && g.qty > 0);
+  function renderGifts() {
+    const list = GIFTS().sort((a, b) => a.brand.localeCompare(b.brand) || b.face - a.face);
+    const total = list.reduce((s, g) => s + g.face * g.qty, 0);
+    if (!list.length && !parent) { $('gift-box').innerHTML = ''; return; }
+    $('gift-box').innerHTML = `<section class="card p-5 mb-4">
+      <div class="flex justify-between items-center mb-1"><h2 class="text-lg font-bold">🎁 보관 중인 상품권</h2>
+        ${parent ? '<button data-gift-add="1" class="px-3.5 py-2 rounded-full bg-gray-900 text-white text-sm font-bold">+ 추가</button>' : ''}</div>
+      <p class="text-[13px] text-gray-400 mb-2">현금과 따로 엄마가 보관해요${list.length ? ` · 모두 ${fmt(total)}원어치` : ''}</p>
+      ${list.length ? list.map(g => `<div class="flex items-center justify-between py-2.5 border-b border-gray-100 last:border-0">
+        <div class="min-w-0"><div class="text-[15px] font-bold">${esc(g.brand)} 상품권 ${fmt(g.face)}원권</div>${g.note ? `<div class="text-[13px] text-gray-500 truncate">${esc(g.note)}</div>` : ''}</div>
+        <div class="flex items-center gap-1 shrink-0 pl-2">${parent ? `<button data-gq="${g.id}" data-d="-1" class="w-10 h-10 rounded-xl bg-gray-100 text-lg font-bold">−</button>` : ''}
+          <span class="${parent ? 'w-10' : 'px-3 py-2 rounded-xl bg-slate-100'} text-center text-base font-extrabold">${g.qty}장</span>
+          ${parent ? `<button data-gq="${g.id}" data-d="1" class="w-10 h-10 rounded-xl bg-gray-100 text-lg font-bold">+</button>` : ''}</div></div>`).join('')
+        : '<div class="text-[15px] text-gray-400 py-2">아직 등록한 상품권이 없어요</div>'}
+    </section>`;
+  }
+  function giftSheet() {
+    let brand = GIFT_BRANDS[0], face = 10000, qty = 1;
+    openSheet('🎁 상품권 추가', `
+      <label class="block text-sm font-bold text-gray-500 mb-1.5">어디 상품권?</label>
+      <div id="g-brands" class="flex flex-wrap gap-1.5 mb-2"></div>
+      <input id="g-brand" type="text" placeholder="다른 곳이면 직접 적기" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-4">
+      <label class="block text-sm font-bold text-gray-500 mb-1.5">얼마짜리?</label>
+      <div id="g-faces" class="flex flex-wrap gap-1.5 mb-2"></div>
+      <input id="g-face" type="number" inputmode="numeric" placeholder="다른 금액이면 숫자로" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-4">
+      <div class="flex items-center justify-between bg-gray-50 rounded-2xl p-3 mb-4"><span class="text-base font-bold">몇 장?</span>
+        <div class="flex items-center gap-2"><button data-q="-1" class="w-12 h-12 rounded-xl bg-white border text-2xl font-bold">−</button><span id="g-qty" class="w-10 text-center text-2xl font-black">1</span><button data-q="1" class="w-12 h-12 rounded-xl bg-white border text-2xl font-bold">+</button></div></div>
+      <input id="g-note" type="text" placeholder="메모 (예: 할머니 선물, 2027년까지)" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-5">
+      <button id="g-save" class="press w-full py-4 rounded-xl bg-gray-900 text-white font-bold text-lg">추가하기</button>`);
+    const chip = (on, label, attr) => `<button ${attr} class="px-3 py-2 rounded-full text-sm font-bold border ${on ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}">${label}</button>`;
+    const paint = () => {
+      const typedB = $('g-brand').value.trim(), typedF = parseInt($('g-face').value, 10);
+      $('g-brands').innerHTML = GIFT_BRANDS.map(x => chip(!typedB && brand === x, x, `data-gb="${x}"`)).join('');
+      $('g-faces').innerHTML = [5000, 10000, 50000, 100000].map(v => chip(!typedF && face === v, fmt(v) + '원', `data-gf="${v}"`)).join('');
+      $('g-qty').textContent = qty;
+    };
+    $('g-brand').oninput = paint; $('g-face').oninput = paint;
+    $('sheet').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.gb) { brand = b.dataset.gb; $('g-brand').value = ''; paint(); }
+      if (b.dataset.gf) { face = Number(b.dataset.gf); $('g-face').value = ''; paint(); }
+      if (b.dataset.q) { qty = Math.max(1, qty + Number(b.dataset.q)); paint(); }
+      if (b.id === 'g-save') {
+        const br = $('g-brand').value.trim() || brand, fc = parseInt($('g-face').value, 10) || face, note = $('g-note').value.trim();
+        if (!(fc > 0)) { toast('금액을 확인해 주세요'); return; }
+        S.gifts = S.gifts || [];
+        const ex = GIFTS().find(g => g.brand === br && g.face === fc);
+        if (ex) { ex.qty += qty; if (note) ex.note = note; ex.updatedAt = now(); }
+        else S.gifts.push({id: 'g' + uid(), brand: br, face: fc, qty, note, updatedAt: now()});
+        closeSheet(); save(); toast('상품권을 추가했어요');
+      }
+    };
+    paint();
+  }
+  function changeGift(id, d) {
+    const g = (S.gifts || []).find(x => x.id === id); if (!g) return;
+    if (g.qty + d <= 0) {
+      ask('목록에서 뺄까요?', `${esc(g.brand)} ${fmt(g.face)}원권이 0장이 돼요.`, '빼기', () => { g.deleted = true; g.qty = 0; g.updatedAt = now(); save(); }, true);
+      return;
+    }
+    g.qty += d; g.updatedAt = now(); save();
+  }
 
   function txSheet(id) {
     // 아이: 쓴 돈만 새로 적을 수 있음. 받은 돈 기록과 고치기·취소는 엄마·아빠만
@@ -832,7 +901,7 @@
     const sa = (a && a.settings) || {}, sb = (b && b.settings) || {};
     const pick = (sb.pin && (sb.pinUpdatedAt || 0) > (sa.pinUpdatedAt || 0)) || !sa.pin ? sb : sa;
     if (pick.pin) out.settings = {pin: pick.pin, pinUpdatedAt: pick.pinUpdatedAt || 0};
-    for (const k of ['transactions', 'requests', 'fx']) {
+    for (const k of ['transactions', 'requests', 'fx', 'gifts']) {
       const m = new Map();
       for (const x of [...((a && a[k]) || []), ...((b && b[k]) || [])]) {
         const cur = m.get(x.id);
@@ -1062,8 +1131,10 @@
   $('tab-fx').onclick = () => { mode = 'FX'; render(); };
   $('fab-btn').onclick = () => mode === 'FX' ? pickCountrySheet() : txSheet();
   document.getElementById('app').addEventListener('click', e => {
-    const b = e.target.closest('[data-edit],[data-approve],[data-decline],[data-country],[data-qty],[data-ask]'); if (!b) return;
-    if (b.dataset.ask) requestSheet();
+    const b = e.target.closest('[data-edit],[data-approve],[data-decline],[data-country],[data-qty],[data-ask],[data-gift-add],[data-gq]'); if (!b) return;
+    if (b.dataset.giftAdd && parent) giftSheet();
+    else if (b.dataset.gq && parent) changeGift(b.dataset.gq, Number(b.dataset.d));
+    else if (b.dataset.ask) requestSheet();
     else if (b.dataset.edit && parent) txSheet(b.dataset.edit);
     else if (b.dataset.approve) approveReq(b.dataset.approve);
     else if (b.dataset.decline) declineReq(b.dataset.decline);
