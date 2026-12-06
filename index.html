@@ -125,14 +125,9 @@
   </div>
   <!-- 축하 -->
   <div id="party" class="hidden fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-6 overflow-hidden"></div>
-  <!-- 구글 연결이 끊기면 다시 로그인할 때까지 막는 화면 -->
+  <!-- 로그인과 가족 폴더 연결이 끝나야 쓸 수 있게 막는 화면 (처음, 만료 모두) -->
   <div id="login-wall" class="hidden fixed inset-0 z-[80] bg-slate-900/95 flex items-center justify-center p-6">
-    <div class="bg-white w-full max-w-sm rounded-3xl p-7 text-center">
-      <div class="text-5xl mb-3">🔐</div>
-      <div class="text-xl font-black mb-2">다시 로그인해 주세요</div>
-      <p class="text-[15px] text-gray-600 mb-5">가족 모두 같은 기록을 보려면 구글 로그인이 필요해요. 로그인하면 바로 이어서 쓸 수 있어요.</p>
-      <button id="wall-login" class="press w-full py-4 rounded-xl bg-blue-600 text-white font-bold text-lg">구글로 로그인하기</button>
-    </div>
+    <div id="wall-box" class="bg-white w-full max-w-sm rounded-3xl p-7 text-center max-h-[90vh] overflow-y-auto"></div>
   </div>
   <div id="toast" class="hidden fixed bottom-28 left-1/2 -translate-x-1/2 z-[70] bg-gray-900 text-white text-sm font-bold px-4 py-2.5 rounded-full shadow-lg"></div>
 
@@ -882,9 +877,43 @@
     else { t = '☁️ 저장됨'; cl = 'bg-emerald-100 text-emerald-700'; }
     c.textContent = t; c.className = `text-[13px] font-bold px-2.5 py-1 rounded-full whitespace-nowrap ${cl}`;
     // 공유 폴더를 쓰는 기기는 로그인이 끊기면 아무것도 못 하게 막음 (기기에만 따로 쌓이는 기록 방지)
-    $('login-wall').classList.toggle('hidden', !(dev.folderId && (!tokenOK() || syncErr === 'auth')));
+    renderWall();
   }
-  $('wall-login').onclick = () => connect();
+  // 막는 화면: 1) 로그인 필요 → 2) 가족 폴더 찾는 중 / 없음 / 여러 개 중 고르기
+  let wallMode = '', wallList = [], wallKey = '';
+  function renderWall() {
+    const needLogin = !tokenOK() || syncErr === 'auth';
+    const show = needLogin || !dev.folderId;
+    $('login-wall').classList.toggle('hidden', !show);
+    if (!show) { wallKey = ''; return; }
+    if (!needLogin && !wallMode) { wallMode = 'finding'; setTimeout(autoFolder, 0); }
+    const key = needLogin ? (dev.folderId ? 'relogin' : 'login') : wallMode;
+    if (key === wallKey) return;
+    wallKey = key;
+    const btn = (id, label, primary) => `<button id="${id}" class="press w-full py-4 rounded-xl font-bold text-lg mt-2 ${primary ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-800'}">${label}</button>`;
+    let html;
+    if (needLogin) html = `<div class="text-5xl mb-3">🔐</div><div class="text-xl font-black mb-2">${key === 'relogin' ? '다시 로그인해 주세요' : '구글로 로그인해 주세요'}</div>
+      <p class="text-[15px] text-gray-600 mb-3">가족 모두 같은 기록을 보려면 구글 로그인이 필요해요.${key === 'relogin' ? ' 로그인하면 바로 이어서 쓸 수 있어요.' : ''}</p>${btn('wall-login', '구글로 로그인하기', true)}`;
+    else if (wallMode === 'finding') html = `<div class="text-5xl mb-3">🔎</div><div class="text-xl font-black mb-2">가족 폴더를 찾고 있어요</div><p class="text-[15px] text-gray-600">잠깐만 기다려 주세요…</p>`;
+    else if (wallMode === 'none') html = `<div class="text-5xl mb-3">📁</div><div class="text-xl font-black mb-2">가족 폴더가 아직 없어요</div>
+      <p class="text-[15px] text-gray-600 mb-3 text-left">처음 쓰는 거라면 새로 만들어요. 다른 가족이 이미 쓰고 있다면, 그 기기 설정에서 이 구글 계정을 초대받은 뒤 "다시 찾기"를 눌러요.</p>
+      ${btn('wall-create', '새로 만들기', true)}${btn('wall-find', '다시 찾기')}`;
+    else if (wallMode === 'choose') html = `<div class="text-xl font-black mb-2">어느 폴더를 쓸까요?</div><p class="text-[15px] text-gray-600 mb-3">"${FOLDER_NAME}" 폴더가 여러 개 있어요. 가족이 같이 쓸 폴더를 골라 주세요.</p>
+      <div class="space-y-2 text-left">${wallList.map(f => {
+        const o = (f.owners || [])[0] || {}, owner = f.ownedByMe ? '내 폴더' : esc(o.displayName || o.emailAddress || '공유받은 폴더');
+        const when = f.data && f.data.modifiedTime ? ' · ' + new Date(f.data.modifiedTime).toLocaleDateString('ko-KR') + ' 기록' : '';
+        return `<button data-wfid="${esc(f.id)}" class="w-full p-4 rounded-xl bg-gray-50 border border-gray-200 text-left"><div class="font-bold">${owner}</div><div class="text-[13px] text-gray-500">${f.data ? '기록 있음' : '비어 있음'}${when}</div></button>`;
+      }).join('')}</div>`;
+    else html = `<div class="text-5xl mb-3">⚠️</div><div class="text-xl font-black mb-2">가족 폴더를 찾지 못했어요</div><p class="text-[15px] text-gray-600 mb-3">인터넷 연결을 확인하고 다시 시도해 주세요.</p>${btn('wall-find', '다시 찾기', true)}`;
+    $('wall-box').innerHTML = html;
+  }
+  $('wall-box').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'wall-login') connect();
+    if (b.id === 'wall-find') { wallMode = 'finding'; renderWall(); autoFolder(); }
+    if (b.id === 'wall-create') { wallMode = 'finding'; renderWall(); createFolder().catch(() => { wallMode = 'error'; renderWall(); }); }
+    if (b.dataset.wfid) useFolder(b.dataset.wfid, '가족 폴더를 연결했어요');
+  };
   setInterval(syncChip, 30000);
   $('sync-chip').onclick = () => {
     if (!dev.folderId) { if (parent) withToken(autoFolder); else toast('엄마·아빠가 설정해 줄 거예요'); return; }
@@ -907,32 +936,24 @@
 
   // ---------- 가족 폴더: 자동으로 찾기 / 만들기 / 초대 ----------
   const FOLDER_NAME = '이안이 은행';
-  function useFolder(id, msg) { dev.folderId = id; saveDev(); toast(msg); settingsSheet(); sync(); }
+  function useFolder(id, msg) { dev.folderId = id; saveDev(); wallMode = ''; toast(msg); closeSheet(); syncChip(); sync(); }
   async function createFolder() {
     const r = await gfetch(`${API}?supportsAllDrives=true&fields=id`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder'})});
     if (!r.ok) throw new Error('folder');
-    useFolder((await r.json()).id, '가족 폴더를 새로 만들었어요. 아래에서 가족을 초대해 주세요');
+    useFolder((await r.json()).id, '가족 폴더를 만들었어요. 엄마·아빠 설정에서 가족을 초대해 주세요');
   }
-  // 내 Drive와 "공유 문서함"에서 '이안이 은행' 폴더를 찾아 연결. 없으면 새로 만듦
+  // 내 Drive와 "공유 문서함"에서 '이안이 은행' 폴더를 찾아 연결. 없으면 막는 화면에서 새로 만들지 물어봄
   async function autoFolder() {
+    if (dev.folderId || !tokenOK()) return;
     try {
       const folders = await findFiles(`mimeType='application/vnd.google-apps.folder' and name='${FOLDER_NAME}' and trashed=false`, 'files(id,name,modifiedTime,ownedByMe,owners(displayName,emailAddress))');
-      if (!folders.length) return await createFolder();
+      if (!folders.length) { wallMode = 'none'; renderWall(); return; }
       for (const f of folders) f.data = (await findFiles(`'${f.id}' in parents and name='${DATA_NAME}' and trashed=false`))[0] || null;
       const withData = folders.filter(f => f.data);
       if (folders.length === 1) return useFolder(folders[0].id, '가족 폴더를 찾아서 연결했어요');
       if (withData.length === 1) return useFolder(withData[0].id, '가족 폴더를 찾아서 연결했어요');
-      folderChooser(withData.length ? withData : folders);
-    } catch (e) { toast('가족 폴더를 찾지 못했어요'); }
-  }
-  function folderChooser(list) {
-    openSheet('어느 폴더를 쓸까요?', `<p class="text-[15px] text-gray-600 mb-3">"${FOLDER_NAME}" 폴더가 여러 개 있어요. 가족이 같이 쓸 폴더를 골라 주세요.</p>
-      <div class="space-y-2">${list.map(f => {
-        const owner = f.ownedByMe ? '내 폴더' : esc(((f.owners || [])[0] || {}).displayName || ((f.owners || [])[0] || {}).emailAddress || '공유받은 폴더');
-        const when = f.data && f.data.modifiedTime ? ' · ' + new Date(f.data.modifiedTime).toLocaleDateString('ko-KR') + ' 기록' : '';
-        return `<button data-fid="${esc(f.id)}" class="w-full text-left p-4 rounded-xl bg-gray-50 border border-gray-200"><div class="font-bold">${owner}</div><div class="text-[13px] text-gray-500">${f.data ? '기록 있음' : '비어 있음'}${when}</div></button>`;
-      }).join('')}</div>`);
-    $('sheet').onclick = e => { const b = e.target.closest('[data-fid]'); if (b) useFolder(b.dataset.fid, '가족 폴더를 연결했어요'); };
+      wallList = withData.length ? withData : folders; wallMode = 'choose'; renderWall();
+    } catch (e) { wallMode = e.message === 'auth' ? '' : 'error'; syncChip(); }
   }
   async function loadMembers() {
     const box = $('s-members'); if (!box || !tokenOK()) return;
