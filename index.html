@@ -252,7 +252,7 @@
   const OLD_DRIVE_NAME = 'ian_allowance_data.json';
   const MAP_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json';
   const OLD_CAT = {'엄마/아빠 용돈':'엄마·아빠 용돈','기타 수입':'기타로 받은 돈','장난감/레고':'장난감·레고','간식/음료':'간식·음료','책/보드게임':'책·보드게임','기타 지출':'기타로 쓴 돈'};
-  const emptyState = () => ({settings: {pin: '0000', pinUpdatedAt: 0}, transactions: [], requests: [], fx: [], gifts: [], missions: [], claims: []});
+  const emptyState = () => ({settings: {pin: '0000', pinUpdatedAt: 0}, transactions: [], requests: [], fx: [], gifts: [], missions: [], claims: [], gmissions: []});
 
   let mode = 'KRW', parent = false, map = null;
   const $ = id => document.getElementById(id);
@@ -396,6 +396,7 @@
                 <div class="text-[15px] font-bold ${del ? 'line-through' : ''}">${esc(t.category)}</div>
                 <div class="text-[13px] text-gray-500 truncate">${dayLabel(t.date)}${t.memo ? ' · ' + esc(t.memo) : ''}</div>
                 ${del ? `<div class="text-[13px] text-red-500 font-semibold">취소한 기록 · ${esc(t.deleted.reason)}</div>` : ''}
+                ${t.by === 'grandma' ? `<div class="text-[13px] text-pink-600 font-semibold">👵 할머니가 보낸 용돈</div>` : ''}
                 ${t.by === 'kid' ? `<div class="text-[13px] text-violet-600 font-semibold">✏️ 이안이가 적은 기록</div>` : ''}
                 ${t.edited && !del ? `<div class="text-[13px] text-amber-600 font-semibold">고친 기록 · ${esc(t.edited.note)}</div>` : ''}
               </div>
@@ -484,8 +485,8 @@
   const currentStreak = m => { const t = today(); return streakUntil(m, t) || streakUntil(m, addDays(t, -1)); };
 
   function renderMissions() {
-    const ms = MISSIONS(), t = today();
-    if (!ms.length && !parent) { $('mission-box').innerHTML = ''; return; }
+    const ms = MISSIONS(), gms = GMISSIONS(), t = today();
+    if (!ms.length && !gms.length && !parent) { $('mission-box').innerHTML = ''; return; }
     const pend = CLAIMS().filter(c => c.status === 'PENDING' && ms.some(m => m.id === c.missionId)).sort((a, b) => a.date.localeCompare(b.date));
     const row = m => {
       const c = claimFor(m, periodOf(m, t)), st = m.repeat === 'daily' ? currentStreak(m) : 0;
@@ -505,8 +506,70 @@
       ${parent && pend.length ? pend.map(c => { const m = ms.find(x => x.id === c.missionId); return `<div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 my-2">
         <div class="flex justify-between"><div><div class="text-base font-bold">${esc(m.title)}</div><div class="text-[13px] text-amber-700">${dayLabel(c.date)} · 이안이가 다 했대요</div></div><div class="font-extrabold whitespace-nowrap pl-2">+${fmt(m.reward)}원</div></div>
         <div class="grid grid-cols-2 gap-2 mt-3"><button data-mreject="${c.id}" class="py-2.5 rounded-xl bg-white border border-gray-200 font-bold">아직이야</button><button data-mapprove="${c.id}" class="py-2.5 rounded-xl bg-blue-600 text-white font-bold">확인 (용돈 주기)</button></div></div>`; }).join('') : ''}
-      ${ms.length ? ms.map(row).join('') : '<div class="text-[15px] text-gray-400 py-2">아직 미션이 없어요. "+ 미션 만들기"로 시작해요</div>'}
+      ${ms.length ? ms.map(row).join('') : parent ? '<div class="text-[15px] text-gray-400 py-2">아직 미션이 없어요. "+ 미션 만들기"로 시작해요</div>' : ''}
+      ${gms.length || parent ? `<div class="mt-3 pt-3 border-t border-gray-100">
+        <div class="flex justify-between items-center mb-1"><h3 class="text-base font-bold">👵 할머니 미션</h3>
+          ${parent ? '<button data-gmadd="1" class="px-3 py-1.5 rounded-full bg-gray-100 text-sm font-bold">+ 할머니 미션</button>' : ''}</div>
+        ${gms.length ? gms.map(g => `<div class="flex items-center justify-between gap-2 py-2.5">
+          <div class="min-w-0"><div class="text-[15px] font-bold">${esc(g.title)} <span class="text-blue-600">+${fmt(g.reward)}원</span></div><div class="text-[13px] text-gray-500">할머니가 확인하고 바로 주세요</div></div>
+          ${parent ? `<button data-gmedit="${g.id}" class="px-3 py-2 rounded-xl bg-gray-100 text-sm font-bold shrink-0">고치기</button>` : ''}</div>`).join('')
+          : '<div class="text-[13px] text-gray-400 py-1">할머니 페이지에 보일 미션을 만들어요</div>'}
+      </div>` : ''}
     </section>`;
+  }
+
+  // ---------- 할머니 미션 (할머니 페이지에서 바로 용돈 주기) ----------
+  const GMISSIONS = () => (S.gmissions || []).filter(g => !g.deleted);
+  function gmissionSheet(id) {
+    const g = id ? GMISSIONS().find(x => x.id === id) : null;
+    let reward = g ? g.reward : 10000;
+    openSheet(g ? '할머니 미션 고치기' : '👵 할머니 미션 만들기', `
+      <p class="text-[15px] text-gray-600 mb-3">할머니 페이지에 보이는 미션이에요. 할머니가 누르면 바로 "할머니 용돈"으로 들어가요.</p>
+      <label class="block text-sm font-bold text-gray-500 mb-1">무엇을 하면?</label>
+      <input id="gm-title" type="text" value="${g ? esc(g.title) : ''}" placeholder="예: 체스 대회 나가면, 받아쓰기 100점" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-4">
+      <label class="block text-sm font-bold text-gray-500 mb-1.5">얼마를?</label>
+      <div id="gm-rewards" class="flex flex-wrap gap-1.5 mb-2"></div>
+      <input id="gm-reward" type="number" inputmode="numeric" placeholder="다른 금액이면 숫자로" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-5">
+      <button id="gm-save" class="press w-full py-4 rounded-xl bg-gray-900 text-white font-bold text-lg">${g ? '저장하기' : '만들기'}</button>
+      ${g ? '<button id="gm-del" class="w-full mt-2 py-3 rounded-xl text-red-500 font-bold">이 할머니 미션 빼기</button>' : ''}`);
+    const paint = () => {
+      const typed = parseInt($('gm-reward').value, 10);
+      $('gm-rewards').innerHTML = [1000, 5000, 10000, 30000, 50000].map(v => `<button data-gmr="${v}" class="px-3 py-2 rounded-full text-sm font-bold border ${!typed && reward === v ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}">${fmt(v)}원</button>`).join('');
+    };
+    $('gm-reward').oninput = paint;
+    $('sheet').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.gmr) { reward = Number(b.dataset.gmr); $('gm-reward').value = ''; paint(); }
+      if (b.id === 'gm-save') {
+        const title = $('gm-title').value.trim(), rw = parseInt($('gm-reward').value, 10) || reward;
+        if (!title) { toast('미션 이름을 적어 주세요'); return; }
+        if (!(rw > 0)) { toast('금액을 확인해 주세요'); return; }
+        S.gmissions = S.gmissions || [];
+        if (g) Object.assign(g, {title, reward: rw, updatedAt: now()}); else S.gmissions.push({id: 'gm' + uid(), title, reward: rw, updatedAt: now()});
+        closeSheet(); save(); toast('할머니 미션을 저장했어요');
+      }
+      if (b.id === 'gm-del') ask('할머니 미션을 뺄까요?', '이미 받은 용돈 기록은 그대로 남아요.', '빼기', () => { g.deleted = true; g.updatedAt = now(); closeSheet(); save(); }, true);
+    };
+    paint();
+  }
+  // 할머니가 보낸 새 용돈이 있으면 축하 화면
+  function checkGrandma() {
+    const gs = S.transactions.filter(t => t.by === 'grandma' && !t.deleted), at = t => t.at || t.updatedAt || 0;
+    if (dev.gSeen === undefined) { dev.gSeen = gs.reduce((m, t) => Math.max(m, at(t)), 0); saveDev(); return; }
+    const fresh = gs.filter(t => at(t) > dev.gSeen);
+    if (!fresh.length) return;
+    dev.gSeen = fresh.reduce((m, t) => Math.max(m, at(t)), dev.gSeen); saveDev();
+    const sum = fresh.reduce((s, t) => s + t.amount, 0), p = $('party');
+    const colors = ['#F59E0B','#10B981','#3B82F6','#EF4444','#8B5CF6','#EC4899'];
+    p.innerHTML = Array.from({length: 40}, (_, i) => `<div class="confetti" style="left:${Math.random()*100}%;background:${colors[i % 6]};animation-delay:${Math.random()*0.8}s"></div>`).join('') +
+      `<div class="pop relative bg-white rounded-3xl p-7 text-center w-full max-w-xs">
+        <div class="text-6xl mb-2">👵💌</div>
+        <div class="text-2xl font-black mb-1">할머니가 용돈을 보내 주셨어요!</div>
+        <div class="text-3xl font-black text-blue-600 my-2">+${fmt(sum)}원</div>
+        ${fresh.map(t => `<div class="text-[15px] text-gray-600">${esc(t.memo)}</div>`).join('')}
+        <button id="party-ok" class="w-full mt-4 py-3.5 rounded-xl bg-slate-900 text-white font-bold text-lg">할머니 고맙습니다!</button></div>`;
+    p.classList.remove('hidden');
+    $('party-ok').onclick = () => p.classList.add('hidden');
   }
 
   function missionSheet(id) {
@@ -1018,7 +1081,7 @@
     const sa = (a && a.settings) || {}, sb = (b && b.settings) || {};
     const pick = (sb.pin && (sb.pinUpdatedAt || 0) > (sa.pinUpdatedAt || 0)) || !sa.pin ? sb : sa;
     if (pick.pin) out.settings = {pin: pick.pin, pinUpdatedAt: pick.pinUpdatedAt || 0};
-    for (const k of ['transactions', 'requests', 'fx', 'gifts', 'missions', 'claims']) {
+    for (const k of ['transactions', 'requests', 'fx', 'gifts', 'missions', 'claims', 'gmissions']) {
       const m = new Map();
       for (const x of [...((a && a[k]) || []), ...((b && b[k]) || [])]) {
         const cur = m.get(x.id);
@@ -1052,10 +1115,13 @@
       S = merged; persist();
       if (changedHere) render();
       lastSync = new Date();
+      checkGrandma();
     } catch (e) { syncErr = e.message === 'auth' ? 'auth' : 'fail'; console.error(e); }
     syncing = false; syncChip();
     if (again) { again = false; sync(); }
   }
+  // 화면이 켜져 있으면 1분마다 가족 기록을 새로 받아 옴 (할머니 용돈 등)
+  setInterval(() => { if (!document.hidden) sync(); }, 60000);
   function scheduleSync() { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 800); }
   function syncChip() {
     const c = $('sync-chip'); let t, cl;
@@ -1181,6 +1247,7 @@
   }
 
   // ---------- 설정 ----------
+  const grandmaLink = () => { const m = (dev.gasUrl || '').match(/macros\/s\/([A-Za-z0-9_-]+)\/exec/); return m ? location.href.replace(/[#?].*$/, '').replace(/index\.html$/, '').replace(/\/?$/, '/') + 'grandma.html#' + m[1] : ''; };
   function settingsSheet() {
     const fid = dev.folderId || '';
     const last = lastSync ? ' · 마지막 동기화 ' + lastSync.toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit'}) : '';
@@ -1196,6 +1263,15 @@
         <input id="s-folder" type="text" value="${esc(fid)}" placeholder="폴더 주소나 ID" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mt-2 mb-2">
         <button id="s-folder-save" class="w-full py-3 rounded-xl bg-white border border-gray-300 font-bold">이 폴더 쓰기</button>
       </details>
+      ${fid ? `<div class="text-sm font-bold text-gray-500 mb-1.5">👵 할머니 페이지</div>
+        <div class="rounded-2xl bg-gray-50 border border-gray-200 p-4 mb-5 text-[15px]">
+          <div class="text-[13px] text-gray-500 mb-1">처음 한 번: Apps Script 설정에 넣을 가족 폴더 ID</div>
+          <div class="flex gap-2 mb-3"><code class="flex-1 min-w-0 truncate p-2.5 bg-white rounded-lg border border-gray-200 text-[13px]">${esc(fid)}</code><button data-copy="${esc(fid)}" class="px-3 rounded-lg bg-white border border-gray-300 text-sm font-bold shrink-0">복사</button></div>
+          <div class="text-[13px] text-gray-500 mb-1">배포한 Apps Script 웹 앱 주소</div>
+          <div class="flex gap-2 mb-3"><input id="s-gas" type="url" value="${esc(dev.gasUrl || '')}" placeholder="https://script.google.com/macros/s/…/exec" class="flex-1 min-w-0 text-[15px] p-2.5 bg-white rounded-lg border border-gray-200"><button id="s-gas-save" class="px-3 rounded-lg bg-gray-900 text-white text-sm font-bold shrink-0">저장</button></div>
+          ${grandmaLink() ? `<div class="text-[13px] text-gray-500 mb-1">할머니께 보낼 주소</div>
+          <div class="flex gap-2"><code class="flex-1 min-w-0 truncate p-2.5 bg-white rounded-lg border border-gray-200 text-[13px]">${esc(grandmaLink())}</code><button data-copy="${esc(grandmaLink())}" class="px-3 rounded-lg bg-white border border-gray-300 text-sm font-bold shrink-0">복사</button></div>` : ''}
+        </div>` : ''}
       ${fid ? `<button id="s-sync" class="w-full text-left p-4 rounded-xl bg-gray-50 border border-gray-200 font-bold mb-2">☁️ ${tokenOK() ? '지금 동기화' : '구글 연결하기'}</button>` : ''}
       ${fid ? `<button id="s-refind" class="w-full text-left p-4 rounded-xl bg-gray-50 border border-gray-200 font-bold mb-2">🔁 가족 폴더 다시 찾기 (대표 계정 바꾸기)</button>` : ''}
       <button id="s-import" class="w-full text-left p-4 rounded-xl bg-gray-50 border border-gray-200 font-bold mb-2">📥 예전 버전 Drive 기록 가져오기</button>
@@ -1220,6 +1296,12 @@
       }
       if (b.id === 's-sync') { if (tokenOK()) { closeSheet(); sync(); } else connect(); }
       if (b.id === 's-import') withToken(importOld);
+      if (b.dataset.copy) { navigator.clipboard.writeText(b.dataset.copy).then(() => toast('복사했어요'), () => toast('복사하지 못했어요')); }
+      if (b.id === 's-gas-save') {
+        const m = $('s-gas').value.trim().match(/script\.google\.com\/macros\/s\/([A-Za-z0-9_-]+)\/exec/);
+        if (!m) { toast('Apps Script 웹 앱 주소(…/exec)를 확인해 주세요'); return; }
+        dev.gasUrl = `https://script.google.com/macros/s/${m[1]}/exec`; saveDev(); settingsSheet(); toast('저장했어요. 아래 주소를 할머니께 보내 주세요');
+      }
       if (b.id === 's-pin') pinPad('새 번호 4자리', v => { S.settings = {pin: v, pinUpdatedAt: now()}; closeSheet(); save(); toast('번호를 바꿨어요'); });
     };
   }
@@ -1248,8 +1330,10 @@
   $('tab-fx').onclick = () => { mode = 'FX'; render(); };
   $('fab-btn').onclick = () => mode === 'FX' ? pickCountrySheet() : txSheet();
   document.getElementById('app').addEventListener('click', e => {
-    const b = e.target.closest('[data-edit],[data-approve],[data-decline],[data-country],[data-qty],[data-ask],[data-gift-add],[data-gq],[data-madd],[data-medit],[data-mclaim],[data-mapprove],[data-mreject]'); if (!b) return;
-    if (b.dataset.madd && parent) missionSheet();
+    const b = e.target.closest('[data-edit],[data-approve],[data-decline],[data-country],[data-qty],[data-ask],[data-gift-add],[data-gq],[data-madd],[data-medit],[data-mclaim],[data-mapprove],[data-mreject],[data-gmadd],[data-gmedit]'); if (!b) return;
+    if (b.dataset.gmadd && parent) gmissionSheet();
+    else if (b.dataset.gmedit && parent) gmissionSheet(b.dataset.gmedit);
+    else if (b.dataset.madd && parent) missionSheet();
     else if (b.dataset.medit && parent) missionSheet(b.dataset.medit);
     else if (b.dataset.mclaim && !parent) claimMission(b.dataset.mclaim);
     else if (b.dataset.mapprove && parent) approveClaim(b.dataset.mapprove);
