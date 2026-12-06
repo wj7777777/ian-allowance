@@ -43,6 +43,7 @@
   // 외화 이름 (앱의 25개국 도감과 같은 목록)
   const FXN = {EUR:['🇪🇺','유로','€'],USD:['🇺🇸','미국 달러','$'],HKD:['🇭🇰','홍콩 달러','HK$'],CNY:['🇨🇳','중국 위안','¥'],MNT:['🇲🇳','몽골 투그릭','₮'],JPY:['🇯🇵','일본 엔','¥'],SGD:['🇸🇬','싱가포르 달러','S$'],CAD:['🇨🇦','캐나다 달러','C$'],AUD:['🇦🇺','호주 달러','A$'],NZD:['🇳🇿','뉴질랜드 달러','NZ$'],BRL:['🇧🇷','브라질 헤알','R$'],ARS:['🇦🇷','아르헨티나 페소','$'],EGP:['🇪🇬','이집트 파운드','E£'],ZAR:['🇿🇦','남아공 랜드','R'],GBP:['🇬🇧','영국 파운드','£'],CHF:['🇨🇭','스위스 프랑','CHF'],TRY:['🇹🇷','튀르키예 리라','₺'],AED:['🇦🇪','UAE 디르함','AED'],TWD:['🇹🇼','대만 달러','NT$'],THB:['🇹🇭','태국 바트','฿'],VND:['🇻🇳','베트남 동','₫'],IDR:['🇮🇩','인도네시아 루피아','Rp'],PHP:['🇵🇭','필리핀 페소','₱'],MYR:['🇲🇾','말레이시아 링깃','RM'],INR:['🇮🇳','인도 루피','₹']};
   const REPEAT = {once: '한 번', daily: '매일', weekly: '매주'};
+  const GREP = {any: '', daily: '하루에 한 번', weekly: '일주일에 한 번', once: '한 번만'};
   const dayK = d => `${Number(String(d).slice(5, 7))}월 ${Number(String(d).slice(8, 10))}일`;
 
   async function call(body) {
@@ -86,9 +87,13 @@
       ${ms.length ? `<section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-1">🎯 할머니 미션</h2>
         <p class="text-lg text-stone-500 mb-3">이안이가 해냈으면 눌러 주세요</p>
         <div class="space-y-3">${ms.map(m => `<div class="rounded-2xl bg-orange-50 border-2 border-orange-200 p-4">
-          <div class="text-xl font-black mb-3">${esc(m.title)}</div>
-          <button data-mid="${esc(m.id)}" class="press w-full py-4 rounded-2xl bg-orange-500 text-white text-xl font-black">${fmt(m.reward)}원 주기</button></div>`).join('')}</div></section>` : ''}
+          <div class="text-xl font-black">${esc(m.title)}</div>
+          <div class="text-lg text-stone-500 mb-3">${GREP[m.repeat] || ''}${m.repeat === 'daily' && m.streakDays ? ` · ${m.streakDays}일 연속이면 보너스 ${fmt(m.streakBonus)}원` : ''}${m.streak ? `<br><b class="text-orange-600">🔥 ${m.streak}일 연속으로 주셨어요</b>` : ''}</div>
+          ${m.done ? `<div class="w-full py-4 rounded-2xl bg-stone-200 text-stone-500 text-xl font-black text-center">${m.repeat === 'daily' ? '오늘은 이미 주셨어요' : m.repeat === 'weekly' ? '이번 주는 이미 주셨어요' : '이미 주셨어요'}</div>`
+            : `<button data-mid="${esc(m.id)}" class="press w-full py-4 rounded-2xl bg-orange-500 text-white text-xl font-black">${fmt(m.reward)}원 주기</button>`}</div>`).join('')}</div></section>` : ''}
       <section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-3">💌 그냥 용돈 주기</h2>
+        ${(state.presets || []).length ? `<div class="space-y-3 mb-5">${state.presets.map(x => `<button data-pid="${esc(x.id)}" class="press w-full py-4 px-4 rounded-2xl bg-rose-50 border-2 border-rose-200 text-left flex justify-between items-center gap-2"><span class="text-xl font-black min-w-0">${esc(x.label)}</span><span class="text-xl font-black text-rose-600 shrink-0">${fmt(x.amount)}원 주기</span></button>`).join('')}</div>
+          <p class="text-lg font-bold text-stone-500 mb-2">다른 금액으로 주기</p>` : ''}
         <div class="grid grid-cols-2 gap-3 mb-3">${[5000, 10000, 30000, 50000].map(v => `<button data-amt="${v}" class="press py-4 rounded-2xl bg-stone-100 text-xl font-black border-2 border-transparent">${fmt(v)}원</button>`).join('')}</div>
         <input id="free-amt" type="number" inputmode="numeric" placeholder="다른 금액 (숫자만)" class="w-full text-xl p-4 rounded-2xl border-2 border-stone-300 mb-3">
         <input id="free-memo" type="text" maxlength="60" placeholder="이안이에게 한마디 (안 써도 돼요)" class="w-full text-xl p-4 rounded-2xl border-2 border-stone-300 mb-4">
@@ -104,6 +109,7 @@
     $('main').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.amt) { picked = Number(b.dataset.amt); $('free-amt').value = ''; paint(); }
+      if (b.dataset.pid) { const x = state.presets.find(y => y.id === b.dataset.pid); confirmGive(`"${x.label}"`, x.amount, {presetId: x.id}); }
       if (b.dataset.mid) { const m = ms.find(x => x.id === b.dataset.mid); confirmGive(`"${m.title}"`, m.reward, {missionId: m.id}); }
       if (b.id === 'free-go') {
         const amt = parseInt($('free-amt').value, 10) || picked;
@@ -154,17 +160,17 @@
       try {
         const r = await call({action: 'give', ...body});
         $('dlg-wrap').classList.add('hidden');
-        if (!r.ok) { alertBox(r.error === 'pw' ? '암호가 바뀌었어요. 다시 들어와 주세요' : '보내지 못했어요. 조금 뒤에 다시 해 주세요'); if (r.error === 'pw') { pw = ''; load(); } }
-        else { state = r; render(); party(amount); }
+        if (!r.ok) { alertBox(r.error === 'pw' ? '암호가 바뀌었어요. 다시 들어와 주세요' : r.error === 'done' ? '이번에는 이미 주셨어요' : '보내지 못했어요. 조금 뒤에 다시 해 주세요'); if (r.error === 'pw') { pw = ''; load(); } else if (r.error === 'done') load(); }
+        else { state = r; render(); party(amount, r.bonusGiven); }
       } catch (e) { $('dlg-wrap').classList.add('hidden'); alertBox('인터넷 연결을 확인해 주세요'); }
       busy = false;
     };
   }
-  function party(amount) {
+  function party(amount, bonus) {
     const p = $('party'), colors = ['#F59E0B', '#10B981', '#3B82F6', '#EF4444', '#8B5CF6', '#EC4899'];
     p.innerHTML = Array.from({length: 40}, (_, i) => `<div class="confetti" style="left:${Math.random() * 100}%;background:${colors[i % 6]};animation-delay:${Math.random() * .8}s"></div>`).join('') +
       `<div class="pop relative bg-white rounded-3xl p-8 text-center w-full max-w-xs"><div class="text-6xl mb-2">🎉</div>
-        <p class="text-2xl font-black mb-2">${fmt(amount)}원을 줬어요!</p><p class="text-xl text-stone-600 mb-6">이안이가 앱을 열면 바로 보여요.<br>정말 좋아할 거예요.</p>
+        <p class="text-2xl font-black mb-2">${fmt(amount)}원을 줬어요!</p>${bonus ? `<p class="text-xl font-black text-orange-600 mb-2">🔥 연속 보너스 ${fmt(bonus)}원도 같이 갔어요!</p>` : ''}<p class="text-xl text-stone-600 mb-6">이안이가 앱을 열면 바로 보여요.<br>정말 좋아할 거예요.</p>
         ${bigBtn('party-ok', '좋아요', 'bg-orange-500 text-white')}</div>`;
     p.classList.remove('hidden');
     $('party-ok').onclick = () => p.classList.add('hidden');

@@ -50,26 +50,44 @@ function doPost(e) {
     const data = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
     data.transactions = data.transactions || [];
     const missions = (data.gmissions || []).filter(function (m) { return !m.deleted; });
+    const presets = (data.gpresets || []).filter(function (x) { return !x.deleted; });
 
+    const today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+    let bonusGiven = 0;
     if (req.action === 'give') {
-      let amount, memo;
+      let amount, memo, m = null;
       if (req.missionId) {
-        const m = missions.filter(function (x) { return x.id === req.missionId; })[0];
+        m = missions.filter(function (x) { return x.id === req.missionId; })[0];
         if (!m) return out({ok: false, error: 'mission'});
+        if (periodOf(m, today) && givenIn(data, m, today)) return out({ok: false, error: 'done'});
         amount = Number(m.reward);
         memo = '할머니 미션: ' + m.title;
+      } else if (req.presetId) {
+        const pr = presets.filter(function (x) { return x.id === req.presetId; })[0];
+        if (!pr) return out({ok: false, error: 'preset'});
+        amount = Number(pr.amount);
+        memo = String(req.memo || '').trim().slice(0, 60) || pr.label;
       } else {
         amount = Math.floor(Number(req.amount));
         memo = String(req.memo || '').trim().slice(0, 60) || '할머니가 주신 용돈';
       }
       if (!(amount > 0 && amount <= MAX_AMOUNT)) return out({ok: false, error: 'amount'});
-      const now = Date.now();
+      const now = Date.now(), base = 'tg' + now.toString(36) + Math.random().toString(36).slice(2, 6);
       data.transactions.push({
-        id: 'tg' + now.toString(36) + Math.random().toString(36).slice(2, 6),
-        date: Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'),
-        type: 'IN', amount: amount, category: '할머니 용돈', memo: memo,
-        by: 'grandma', at: now, updatedAt: now
+        id: base + 'a', date: today, type: 'IN', amount: amount, category: '할머니 용돈', memo: memo,
+        by: 'grandma', gmId: m ? m.id : undefined, gPeriod: m ? periodOf(m, today) : undefined, at: now, updatedAt: now
       });
+      // 매일 미션: N일 연속마다 보너스
+      if (m && m.repeat === 'daily' && m.streakDays > 0 && m.streakBonus > 0) {
+        const n = streakOf(data, m.id, today);
+        if (n > 0 && n % m.streakDays === 0) {
+          bonusGiven = Number(m.streakBonus);
+          data.transactions.push({
+            id: base + 'b', date: today, type: 'IN', amount: bonusGiven, category: '연속 보너스',
+            memo: '할머니 미션: ' + m.title + ' ' + n + '일 연속', by: 'grandma', gmId: m.id, bonus: true, at: now + 1, updatedAt: now + 1
+          });
+        }
+      }
       file.setContent(JSON.stringify(data));
     }
 
@@ -80,13 +98,47 @@ function doPost(e) {
       .map(function (t) { return {date: t.date, amount: t.amount, memo: t.memo}; });
     return out({
       ok: true,
-      missions: missions.map(function (m) { return {id: m.id, title: m.title, reward: m.reward}; }),
+      missions: missions.map(function (m) {
+        return {id: m.id, title: m.title, reward: m.reward, repeat: m.repeat || 'any', streakDays: m.streakDays || 0, streakBonus: m.streakBonus || 0,
+          done: !!(periodOf(m, today) && givenIn(data, m, today)),
+          streak: m.repeat === 'daily' ? (streakOf(data, m.id, today) || streakOf(data, m.id, addDays(today, -1))) : 0};
+      }),
+      presets: presets.map(function (x) { return {id: x.id, label: x.label, amount: x.amount}; }),
       recent: recent,
+      bonusGiven: bonusGiven,
       view: viewOf(data)   // 할머니가 보기만 하는 이안이 통장·미션·도감
     });
   } finally {
     lock.releaseLock();
   }
+}
+
+// 반복: daily=하루 한 번, weekly=주 한 번(월요일 시작), once=한 번만, any(기본)=언제든
+function periodOf(m, today) {
+  if (m.repeat === 'daily') return today;
+  if (m.repeat === 'weekly') return weekKey(today);
+  if (m.repeat === 'once') return 'once';
+  return '';
+}
+function givenIn(data, m, today) {
+  const p = periodOf(m, today);
+  return (data.transactions || []).some(function (t) { return t.gmId === m.id && !t.bonus && !t.deleted && t.gPeriod === p; });
+}
+function streakOf(data, mid, end) {
+  const days = {};
+  (data.transactions || []).forEach(function (t) { if (t.gmId === mid && !t.bonus && !t.deleted) days[t.date] = true; });
+  let n = 0, d = end;
+  while (days[d]) { n++; d = addDays(d, -1); }
+  return n;
+}
+function addDays(s, n) {
+  const p = s.split('-').map(Number);
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10);
+}
+function weekKey(s) {
+  const p = s.split('-').map(Number), d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+  return d.toISOString().slice(0, 10);
 }
 
 // 할머니께 보여 드릴 읽기 전용 요약 (고칠 수 없음)
