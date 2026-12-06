@@ -95,8 +95,7 @@ function doPost(e) {
     const mine = data.transactions.filter(function (t) { return t.by === 'grandma' && !t.deleted; })
       .sort(function (a, b) { return (b.at || b.updatedAt || 0) - (a.at || a.updatedAt || 0); });
     const pick = function (t) { return {date: t.date, amount: t.amount, memo: t.memo}; };
-    const given = mine.filter(function (t) { return !t.pending; }).slice(0, 30).map(pick);
-    const owedList = mine.filter(function (t) { return t.pending; }).map(pick);
+    const given = mine.slice(0, 30).map(pick);   // 입금 여부와 상관없이 할머니가 주신 목록만
     return out({
       ok: true,
       missions: missions.map(function (m) {
@@ -106,8 +105,6 @@ function doPost(e) {
       }),
       presets: presets.map(function (x) { return {id: x.id, label: x.label, amount: x.amount}; }),
       given: given,
-      owed: owedList.reduce(function (x, t) { return x + Number(t.amount); }, 0),
-      owedList: owedList,
       bonusGiven: bonusGiven
     });
   } finally {

@@ -110,12 +110,7 @@
 
   function render() {
     const ms = state.missions || [], given = state.given || [];
-    const owedList = state.owedList || [];
     $('main').innerHTML = `
-      ${owedList.length ? `<section class="card p-5 mb-5 border-2 border-pink-200"><h2 class="text-2xl font-black mb-1">💳 아직 주실 돈</h2>
-        <p class="text-4xl font-black text-pink-600 my-2">${fmt(state.owed)}원</p>
-        <p class="text-lg text-stone-500 mb-2">주시면 엄마·아빠가 확인하고 이안이 통장에 넣어요</p>
-        ${owedList.map(t => `<div class="flex justify-between text-lg py-1.5"><span class="min-w-0 truncate pr-2">${dayK(t.date)} · ${esc(t.memo)}</span><b class="shrink-0">${fmt(t.amount)}원</b></div>`).join('')}</section>` : ''}
       ${ms.length ? `<section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-1">🎯 할머니 미션</h2>
         <p class="text-lg text-stone-500 mb-3">이안이가 해냈으면 눌러 주세요</p>
         <div class="space-y-3">${ms.map(m => `<div class="rounded-2xl bg-orange-50 border-2 border-orange-200 p-4">
@@ -176,7 +171,7 @@
     const p = $('party'), colors = ['#F59E0B', '#10B981', '#3B82F6', '#EF4444', '#8B5CF6', '#EC4899'];
     p.innerHTML = Array.from({length: 40}, (_, i) => `<div class="confetti" style="left:${Math.random() * 100}%;background:${colors[i % 6]};animation-delay:${Math.random() * .8}s"></div>`).join('') +
       `<div class="pop relative bg-white rounded-3xl p-8 text-center w-full max-w-xs"><div class="text-6xl mb-2">🎉</div>
-        <p class="text-2xl font-black mb-2">${fmt(amount)}원을 줬어요!</p>${bonus ? `<p class="text-xl font-black text-orange-600 mb-2">🔥 연속 보너스 ${fmt(bonus)}원도 같이 갔어요!</p>` : ''}<p class="text-xl text-stone-600 mb-6">이안이가 앱을 열면 바로 보여요.<br>주시면 이안이 통장에 들어가요.</p>
+        <p class="text-2xl font-black mb-2">${fmt(amount)}원을 줬어요!</p>${bonus ? `<p class="text-xl font-black text-orange-600 mb-2">🔥 연속 보너스 ${fmt(bonus)}원도 같이 갔어요!</p>` : ''}<p class="text-xl text-stone-600 mb-6">이안이가 앱을 열면 바로 보여요.<br>정말 좋아할 거예요.</p>
         ${bigBtn('party-ok', '좋아요', 'bg-orange-500 text-white')}</div>`;
     p.classList.remove('hidden');
     $('party-ok').onclick = () => p.classList.add('hidden');
