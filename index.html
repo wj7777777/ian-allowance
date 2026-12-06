@@ -358,7 +358,7 @@
     // 할머니가 누르셨지만 아직 입금 전인 돈: 잔액에 안 넣고 따로 표시
     const owed = S.transactions.filter(t => t.pending && !t.deleted), owedSum = owed.reduce((x, t) => x + t.amount, 0);
     $('owed').classList.toggle('hidden', !owed.length);
-    $('owed').innerHTML = owed.length ? `<div class="flex justify-between items-center gap-2"><div><div class="text-[15px] font-bold text-pink-700">👵 할머니께 받을 돈 ${fmt(owedSum)}원</div>
+    $('owed').innerHTML = owed.length ? `<div class="flex justify-between items-center gap-2"><div><div class="text-[15px] font-bold text-pink-700">👵 할머니가 주실 돈 ${fmt(owedSum)}원</div>
       <div class="text-[13px] text-pink-600">${parent ? '입금되면 "입금 확인"을 눌러 주세요' : '엄마가 받으면 내 돈에 들어와요'}</div></div>
       ${parent ? '<button data-recvall="1" class="px-3 py-2 rounded-xl bg-pink-600 text-white text-sm font-bold shrink-0">모두 받음</button>' : ''}</div>` : '';
 
