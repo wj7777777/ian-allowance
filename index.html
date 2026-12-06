@@ -778,18 +778,21 @@
   try { dev = JSON.parse(localStorage.getItem(LKEY)) || {}; } catch (e) {}
   const saveDev = () => { try { localStorage.setItem(LKEY, JSON.stringify(dev)); } catch (e) {} };
   const tokenOK = () => !!dev.token && dev.exp > now() + 60000;
-  let tokenClient = null, syncing = false, again = false, syncTimer = null, lastSync = null, syncErr = '';
+  let needConsent = false, tokenClient = null, syncing = false, again = false, syncTimer = null, lastSync = null, syncErr = '';
 
   function connect(then) {
     if (!window.google || !google.accounts || !google.accounts.oauth2) { toast('구글 로그인 준비 중이에요. 잠시 후 다시 눌러 주세요'); return; }
     if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({client_id: CLIENT_ID, scope: SCOPE, callback: () => {}});
     tokenClient.callback = r => {
       if (r.error) { toast('구글 연결이 안 됐어요'); return; }
+      const ga = google.accounts.oauth2;
+      if (ga.hasGrantedAllScopes && !ga.hasGrantedAllScopes(r, SCOPE)) { needConsent = true; toast('Google Drive 권한에 체크해야 해요. 다시 로그인하면서 체크해 주세요'); return; }
+      needConsent = false;
       dev.token = r.access_token; dev.exp = now() + (Number(r.expires_in) || 3600) * 1000; saveDev();
       syncErr = ''; syncChip();
       if (then) then(); else sync();
     };
-    tokenClient.requestAccessToken({prompt: ''});
+    tokenClient.requestAccessToken({prompt: needConsent ? 'consent' : ''});
   }
   const withToken = fn => tokenOK() ? fn() : connect(fn);
 
@@ -879,44 +882,46 @@
     // 공유 폴더를 쓰는 기기는 로그인이 끊기면 아무것도 못 하게 막음 (기기에만 따로 쌓이는 기록 방지)
     renderWall();
   }
-  // 막는 화면: 1) 로그인 필요 → 2) 가족 폴더 찾는 중 / 없음 / 여러 개 중 고르기
-  let wallMode = '', wallList = [], wallKey = '';
+  // 막는 화면: 1) 로그인 → 2) 가족 대표 계정 적기 → 3) 대표 계정의 가족 폴더 찾기
+  let wallMode = '', wallKey = '', myMail = '';
   function renderWall() {
     const needLogin = !tokenOK() || syncErr === 'auth';
     const show = needLogin || !dev.folderId;
     $('login-wall').classList.toggle('hidden', !show);
     if (!show) { wallKey = ''; return; }
-    if (!needLogin && !wallMode) { wallMode = 'finding'; setTimeout(autoFolder, 0); }
+    if (!needLogin && !wallMode) { wallMode = 'finding'; setTimeout(findFamily, 0); }
     const key = needLogin ? (dev.folderId ? 'relogin' : 'login') : wallMode;
     if (key === wallKey) return;
     wallKey = key;
     const btn = (id, label, primary) => `<button id="${id}" class="press w-full py-4 rounded-xl font-bold text-lg mt-2 ${primary ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-800'}">${label}</button>`;
     let html;
     if (needLogin) html = `<div class="text-5xl mb-3">🔐</div><div class="text-xl font-black mb-2">${key === 'relogin' ? '다시 로그인해 주세요' : '구글로 로그인해 주세요'}</div>
-      <p class="text-[15px] text-gray-600 mb-3">가족 모두 같은 기록을 보려면 구글 로그인이 필요해요.${key === 'relogin' ? ' 로그인하면 바로 이어서 쓸 수 있어요.' : ''}</p>${btn('wall-login', '구글로 로그인하기', true)}`;
+      <p class="text-[15px] text-gray-600 mb-3">가족 모두 같은 기록을 보려면 구글 로그인이 필요해요.${key === 'relogin' ? ' 로그인하면 바로 이어서 쓸 수 있어요.' : ' Google Drive 권한에 꼭 체크해 주세요.'}</p>${btn('wall-login', '구글로 로그인하기', true)}`;
+    else if (wallMode === 'master') html = `<div class="text-5xl mb-3">👪</div><div class="text-xl font-black mb-2">가족 대표 계정을 적어 주세요</div>
+      <p class="text-[15px] text-gray-600 mb-3 text-left">가족 기록은 대표 구글 계정의 Drive에 모아요. 기기마다 처음 한 번만 적으면 돼요. 대표 계정 본인 기기라면 본인 이메일을 적어요.</p>
+      <input id="wall-master" type="email" value="${esc(dev.master || '')}" placeholder="대표 구글 이메일" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200">
+      ${btn('wall-master-go', '가족 폴더 찾기', true)}`;
     else if (wallMode === 'finding') html = `<div class="text-5xl mb-3">🔎</div><div class="text-xl font-black mb-2">가족 폴더를 찾고 있어요</div><p class="text-[15px] text-gray-600">잠깐만 기다려 주세요…</p>`;
-    else if (wallMode === 'none') html = `<div class="text-5xl mb-3">📁</div><div class="text-xl font-black mb-2">가족 폴더가 아직 없어요</div>
-      <p class="text-[15px] text-gray-600 mb-3 text-left">처음 쓰는 거라면 새로 만들어요. 다른 가족이 이미 쓰고 있다면, 그 기기 설정에서 이 구글 계정을 초대받은 뒤 "다시 찾기"를 눌러요.</p>
-      ${btn('wall-create', '새로 만들기', true)}${btn('wall-find', '다시 찾기')}`;
-    else if (wallMode === 'choose') html = `<div class="text-xl font-black mb-2">어느 폴더를 쓸까요?</div><p class="text-[15px] text-gray-600 mb-3">"${FOLDER_NAME}" 폴더가 여러 개 있어요. 가족이 같이 쓸 폴더를 골라 주세요.</p>
-      <div class="space-y-2 text-left">${wallList.map(f => {
-        const o = (f.owners || [])[0] || {}, owner = f.ownedByMe ? '내 폴더' : esc(o.displayName || o.emailAddress || '공유받은 폴더');
-        const when = f.data && f.data.modifiedTime ? ' · ' + new Date(f.data.modifiedTime).toLocaleDateString('ko-KR') + ' 기록' : '';
-        return `<button data-wfid="${esc(f.id)}" class="w-full p-4 rounded-xl bg-gray-50 border border-gray-200 text-left"><div class="font-bold">${owner}</div><div class="text-[13px] text-gray-500">${f.data ? '기록 있음' : '비어 있음'}${when}</div></button>`;
-      }).join('')}</div>`;
-    else html = `<div class="text-5xl mb-3">⚠️</div><div class="text-xl font-black mb-2">가족 폴더를 찾지 못했어요</div><p class="text-[15px] text-gray-600 mb-3">인터넷 연결을 확인하고 다시 시도해 주세요.</p>${btn('wall-find', '다시 찾기', true)}`;
+    else if (wallMode === 'notinvited') html = `<div class="text-5xl mb-3">✉️</div><div class="text-xl font-black mb-2">아직 초대를 받지 못했어요</div>
+      <p class="text-[15px] text-gray-600 mb-3 text-left">대표 계정(<b>${esc(dev.master)}</b>) 기기에서 엄마·아빠 → 설정을 열고, 이 계정(<b>${esc(myMail)}</b>)을 초대해 주세요. 초대한 뒤 "다시 찾기"를 눌러요.</p>
+      ${btn('wall-find', '다시 찾기', true)}${btn('wall-change', '대표 계정 다시 적기')}`;
+    else html = `<div class="text-5xl mb-3">⚠️</div><div class="text-xl font-black mb-2">가족 폴더를 찾지 못했어요</div><p class="text-[15px] text-gray-600 mb-3">인터넷 연결을 확인하고 다시 시도해 주세요.</p>${btn('wall-find', '다시 찾기', true)}${btn('wall-change', '대표 계정 다시 적기')}`;
     $('wall-box').innerHTML = html;
   }
   $('wall-box').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'wall-login') connect();
-    if (b.id === 'wall-find') { wallMode = 'finding'; renderWall(); autoFolder(); }
-    if (b.id === 'wall-create') { wallMode = 'finding'; renderWall(); createFolder().catch(() => { wallMode = 'error'; renderWall(); }); }
-    if (b.dataset.wfid) useFolder(b.dataset.wfid, '가족 폴더를 연결했어요');
+    if (b.id === 'wall-master-go') {
+      const m = $('wall-master').value.trim().toLowerCase();
+      if (!/^[^\s@']+@[^\s@']+\.[^\s@']+$/.test(m)) { toast('이메일을 확인해 주세요'); return; }
+      dev.master = m; saveDev(); findFamily();
+    }
+    if (b.id === 'wall-find') findFamily();
+    if (b.id === 'wall-change') { wallMode = 'master'; renderWall(); }
   };
   setInterval(syncChip, 30000);
   $('sync-chip').onclick = () => {
-    if (!dev.folderId) { if (parent) withToken(autoFolder); else toast('엄마·아빠가 설정해 줄 거예요'); return; }
+    if (!dev.folderId) { renderWall(); return; }
     tokenOK() ? sync() : connect();
   };
   const parseFolder = v => { v = String(v).trim(); const m = v.match(/folders\/([A-Za-z0-9_-]{10,})/) || v.match(/^([A-Za-z0-9_-]{10,})$/); return m ? m[1] : ''; };
@@ -942,17 +947,29 @@
     if (!r.ok) throw new Error('folder');
     useFolder((await r.json()).id, '가족 폴더를 만들었어요. 엄마·아빠 설정에서 가족을 초대해 주세요');
   }
-  // 내 Drive와 "공유 문서함"에서 '이안이 은행' 폴더를 찾아 연결. 없으면 막는 화면에서 새로 만들지 물어봄
-  async function autoFolder() {
+  async function myEmail() {
+    const r = await gfetch(`${API.replace('/files', '/about')}?fields=user(emailAddress)`);
+    if (!r.ok) throw new Error('about');
+    return (((await r.json()).user || {}).emailAddress || '').toLowerCase();
+  }
+  // 대표 계정이 가진 '이안이 은행' 폴더를 찾아 연결. 대표 계정 본인이고 폴더가 없으면 새로 만듦
+  async function findFamily() {
     if (dev.folderId || !tokenOK()) return;
+    if (!dev.master) { wallMode = 'master'; renderWall(); return; }
+    wallMode = 'finding'; renderWall();
     try {
-      const folders = await findFiles(`mimeType='application/vnd.google-apps.folder' and name='${FOLDER_NAME}' and trashed=false`, 'files(id,name,modifiedTime,ownedByMe,owners(displayName,emailAddress))');
-      if (!folders.length) { wallMode = 'none'; renderWall(); return; }
-      for (const f of folders) f.data = (await findFiles(`'${f.id}' in parents and name='${DATA_NAME}' and trashed=false`))[0] || null;
-      const withData = folders.filter(f => f.data);
-      if (folders.length === 1) return useFolder(folders[0].id, '가족 폴더를 찾아서 연결했어요');
-      if (withData.length === 1) return useFolder(withData[0].id, '가족 폴더를 찾아서 연결했어요');
-      wallList = withData.length ? withData : folders; wallMode = 'choose'; renderWall();
+      myMail = await myEmail();
+      const folders = await findFiles(`mimeType='application/vnd.google-apps.folder' and name='${FOLDER_NAME}' and '${dev.master}' in owners and trashed=false`);
+      if (folders.length) {
+        let best = null;
+        for (const f of folders) {
+          const d = (await findFiles(`'${f.id}' in parents and name='${DATA_NAME}' and trashed=false`))[0];
+          if (d && (!best || d.modifiedTime > best.t)) best = {id: f.id, t: d.modifiedTime};
+        }
+        return useFolder(best ? best.id : folders[0].id, '가족 폴더에 연결했어요');
+      }
+      if (myMail === dev.master) return await createFolder();
+      wallMode = 'notinvited'; renderWall();
     } catch (e) { wallMode = e.message === 'auth' ? '' : 'error'; syncChip(); }
   }
   async function loadMembers() {
@@ -976,29 +993,27 @@
       <div class="text-sm font-bold text-gray-500 mb-1.5">가족 공유 (Google Drive)</div>
       ${fid ? `<div class="rounded-2xl bg-gray-50 border border-gray-200 p-4 mb-3">
           <div class="text-[15px] mb-1">가족 폴더에 연결됨 · <a class="text-blue-600 underline" href="https://drive.google.com/drive/folders/${esc(fid)}" target="_blank" rel="noopener">Drive에서 열기</a></div>
-          <div class="text-[13px] text-gray-500 mb-3">${tokenOK() ? '구글 연결됨' : '구글 연결 안 됨'}${last}</div>
+          <div class="text-[13px] text-gray-500 mb-3">대표 계정 ${esc(dev.master || '-')} · ${tokenOK() ? '구글 연결됨' : '구글 연결 안 됨'}${last}</div>
           <div id="s-members" class="mb-3"></div>
           <div class="flex gap-2"><input id="s-email" type="email" placeholder="가족 구글 이메일" class="flex-1 min-w-0 text-base p-3 bg-white rounded-xl border border-gray-200"><button id="s-invite" class="px-4 rounded-xl bg-gray-900 text-white font-bold shrink-0">초대</button></div>
-        </div>` : `<div class="rounded-2xl bg-gray-50 border border-gray-200 p-4 mb-3">
-          <p class="text-[15px] text-gray-600 mb-3">아직 이 기기에만 저장하고 있어요. 구글로 로그인하면 가족 폴더를 찾아서 연결해요. 없으면 새로 만들어요.</p>
-          <button id="s-auto" class="press w-full py-3.5 rounded-xl bg-blue-600 text-white font-bold">☁️ 가족 폴더 연결하기</button>
-        </div>`}
+        </div>` : ''}
       <details class="mb-5"><summary class="text-[13px] text-gray-500 cursor-pointer py-1">폴더 주소를 직접 넣기</summary>
         <input id="s-folder" type="text" value="${esc(fid)}" placeholder="폴더 주소나 ID" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mt-2 mb-2">
         <button id="s-folder-save" class="w-full py-3 rounded-xl bg-white border border-gray-300 font-bold">이 폴더 쓰기</button>
       </details>
       ${fid ? `<button id="s-sync" class="w-full text-left p-4 rounded-xl bg-gray-50 border border-gray-200 font-bold mb-2">☁️ ${tokenOK() ? '지금 동기화' : '구글 연결하기'}</button>` : ''}
+      ${fid ? `<button id="s-refind" class="w-full text-left p-4 rounded-xl bg-gray-50 border border-gray-200 font-bold mb-2">🔁 가족 폴더 다시 찾기 (대표 계정 바꾸기)</button>` : ''}
       <button id="s-import" class="w-full text-left p-4 rounded-xl bg-gray-50 border border-gray-200 font-bold mb-2">📥 예전 버전 Drive 기록 가져오기</button>
       <button id="s-pin" class="w-full text-left p-4 rounded-xl bg-gray-50 border border-gray-200 font-bold">🔑 엄마·아빠 번호 바꾸기</button>`);
     if (fid) loadMembers();
     $('sheet').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.id === 's-auto') withToken(autoFolder);
+      if (b.id === 's-refind') ask('가족 폴더를 다시 찾을까요?', '이 기기의 기록은 그대로 두고, 대표 계정의 가족 폴더에 다시 연결해요. 연결되면 이 기기 기록이 가족 폴더 기록과 합쳐져요.', '다시 찾기', () => { dev.folderId = ''; saveDev(); wallMode = 'master'; closeSheet(); syncChip(); });
       if (b.id === 's-invite') {
         const email = $('s-email').value.trim();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('이메일을 확인해 주세요'); return; }
         withToken(async () => {
-          try { await invite(email); toast('초대했어요. 그 계정 기기에서 "가족 폴더 연결하기"만 누르면 돼요'); $('s-email').value = ''; loadMembers(); }
+          try { await invite(email); toast(`초대했어요. 그 기기에서 대표 계정(${dev.master || '이 계정'})을 적으면 연결돼요`); $('s-email').value = ''; loadMembers(); }
           catch (err) { toast('초대하지 못했어요'); }
         });
       }
