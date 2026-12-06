@@ -362,8 +362,10 @@
     const reqs = S.requests.slice().sort((a,b) => b.date.localeCompare(a.date));
     const pend = reqs.filter(r => r.status === 'PENDING');
     const done = reqs.filter(r => r.status !== 'PENDING').slice(0, 2);
-    $('req-box').innerHTML = reqs.length ? `<section class="card p-5 mb-4">
-      <h2 class="text-lg font-bold mb-3">🛍️ 사고 싶어요</h2>
+    $('req-box').innerHTML = reqs.length || !parent ? `<section class="card p-5 mb-4">
+      <div class="flex justify-between items-center mb-3"><h2 class="text-lg font-bold">🛍️ 사고 싶어요</h2>
+        ${parent ? '' : '<button data-ask="1" class="px-3.5 py-2 rounded-full bg-amber-500 text-white text-sm font-bold">물어보기</button>'}</div>
+      ${!reqs.length ? '<p class="text-[15px] text-gray-500">사고 싶은 게 있으면 엄마·아빠한테 물어봐요</p>' : ''}
       ${pend.map(r => `<div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 mb-2">
         <div class="flex justify-between items-start"><div><div class="text-base font-bold">${esc(r.item)}</div><div class="text-[13px] text-amber-700">${dayLabel(r.date)} · 엄마·아빠 확인 기다리는 중</div></div>
         <div class="text-base font-extrabold whitespace-nowrap pl-2">${fmt(r.amount)}원</div></div>
@@ -394,6 +396,7 @@
                 <div class="text-[15px] font-bold ${del ? 'line-through' : ''}">${esc(t.category)}</div>
                 <div class="text-[13px] text-gray-500 truncate">${dayLabel(t.date)}${t.memo ? ' · ' + esc(t.memo) : ''}</div>
                 ${del ? `<div class="text-[13px] text-red-500 font-semibold">취소한 기록 · ${esc(t.deleted.reason)}</div>` : ''}
+                ${t.by === 'kid' ? `<div class="text-[13px] text-violet-600 font-semibold">✏️ 이안이가 적은 기록</div>` : ''}
                 ${t.edited && !del ? `<div class="text-[13px] text-amber-600 font-semibold">고친 기록 · ${esc(t.edited.note)}</div>` : ''}
               </div>
             </div>
@@ -407,11 +410,13 @@
   let ledgerCache = {after:{}};
 
   function txSheet(id) {
-    const t = id ? S.transactions.find(x => x.id === id) : null;
-    let type = t ? t.type : 'IN', category = t ? t.category : CAT_IN[0][0], force = false;
-    openSheet(t ? '기록 고치기' : '용돈 기록하기', `
-      <div class="grid grid-cols-2 gap-2 mb-4 bg-gray-100 p-1 rounded-xl">
-        <button data-type="IN" class="py-2.5 rounded-lg font-bold">받았어요 (+)</button><button data-type="OUT" class="py-2.5 rounded-lg font-bold">썼어요 (-)</button></div>
+    // 아이: 쓴 돈만 새로 적을 수 있음. 받은 돈 기록과 고치기·취소는 엄마·아빠만
+    const kid = !parent;
+    const t = id && !kid ? S.transactions.find(x => x.id === id) : null;
+    let type = kid ? 'OUT' : t ? t.type : 'IN', category = t ? t.category : (type === 'IN' ? CAT_IN : CAT_OUT)[0][0], force = false;
+    openSheet(kid ? '✏️ 쓴 돈 적기' : t ? '기록 고치기' : '용돈 기록하기', `
+      ${kid ? `<p class="text-[15px] text-gray-600 mb-4">무엇에 얼마를 썼는지 적어요. 잘못 적으면 엄마·아빠가 고쳐 줄 거예요.</p>` : `<div class="grid grid-cols-2 gap-2 mb-4 bg-gray-100 p-1 rounded-xl">
+        <button data-type="IN" class="py-2.5 rounded-lg font-bold">받았어요 (+)</button><button data-type="OUT" class="py-2.5 rounded-lg font-bold">썼어요 (-)</button></div>`}
       <label class="block text-sm font-bold text-gray-500 mb-1">얼마?</label>
       <input id="f-amt" type="number" inputmode="numeric" value="${t ? t.amount : ''}" placeholder="0" class="w-full text-2xl font-extrabold p-3 bg-gray-50 rounded-xl border border-gray-200 focus:outline-none focus:border-blue-500">
       <div class="grid grid-cols-4 gap-1.5 mt-2 mb-1">${[1000,5000,10000,50000].map(v => `<button data-add="${v}" class="py-2 bg-gray-100 rounded-lg text-sm font-bold">+${v >= 10000 ? v/10000 + '만' : v/1000 + '천'}</button>`).join('')}</div>
@@ -422,7 +427,7 @@
       <label class="block text-sm font-bold text-gray-500 mt-4 mb-1">메모</label>
       <input id="f-memo" type="text" value="${t ? esc(t.memo) : ''}" placeholder="예: 할머니 생신, 문구점 공책" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200">
       <button id="f-save" class="press w-full mt-6 py-4 rounded-xl bg-blue-600 text-white font-bold text-lg">저장하기</button>
-      ${t ? `<button id="f-cancel" class="w-full mt-2 py-3 rounded-xl text-red-500 font-bold">이 기록 취소하기</button>` : ''}`);
+      ${t && !kid ? `<button id="f-cancel" class="w-full mt-2 py-3 rounded-xl text-red-500 font-bold">이 기록 취소하기</button>` : ''}`);
     const paint = () => {
       document.querySelectorAll('[data-type]').forEach(b => b.className = `py-2.5 rounded-lg font-bold ${b.dataset.type === type ? 'bg-white shadow-sm ' + (type === 'IN' ? 'text-blue-600' : 'text-red-500') : 'text-gray-500'}`);
       $('f-cats').innerHTML = (type === 'IN' ? CAT_IN : CAT_OUT).map(([c, i]) => `<button data-cat="${c}" class="px-3 py-2 rounded-full text-sm font-bold border ${category === c ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}">${i} ${c}</button>`).join('');
@@ -434,9 +439,9 @@
       if (t && !t.deleted) avail += t.type === 'OUT' ? t.amount : -t.amount;
       const over = type === 'OUT' && amt > avail;
       $('f-warn').classList.toggle('hidden', !over);
-      if (over) $('f-warn').textContent = `맡아둔 돈(${fmt(avail)}원)보다 ${fmt(amt - avail)}원 많아요. 저장하면 남은 돈이 마이너스가 돼요.`;
+      if (over) $('f-warn').textContent = kid ? `맡아둔 돈(${fmt(avail)}원)보다 많이는 적을 수 없어요. 엄마·아빠한테 물어봐요.` : `맡아둔 돈(${fmt(avail)}원)보다 ${fmt(amt - avail)}원 많아요. 저장하면 남은 돈이 마이너스가 돼요.`;
       if (!over) force = false;
-      $('f-save').textContent = over && !force ? '그래도 저장하기' : '저장하기';
+      $('f-save').textContent = over && !force && !kid ? '그래도 저장하기' : '저장하기';
       return over;
     };
     $('sheet').onclick = e => {
@@ -447,6 +452,7 @@
       if (b.id === 'f-save') {
         const amount = parseInt($('f-amt').value, 10), date = $('f-date').value || today(), memo = $('f-memo').value.trim();
         if (!amount || amount <= 0) { toast('금액을 넣어 주세요'); return; }
+        if (kid && checkWarn()) { toast('맡아둔 돈보다 많아요'); return; }
         if (checkWarn() && !force) { force = true; $('f-save').textContent = '한 번 더 누르면 저장돼요'; return; }
         if (t) {
           const changes = [];
@@ -457,7 +463,7 @@
           if (t.memo !== memo) changes.push('메모');
           if (changes.length) t.edited = {date: today(), note: changes.join(', ')};
           Object.assign(t, {amount, date, type, category, memo, updatedAt: now()});
-        } else S.transactions.push({id: 't' + uid(), date, type, amount, category, memo, updatedAt: now()});
+        } else S.transactions.push({id: 't' + uid(), date, type, amount, category, memo, by: kid ? 'kid' : 'parent', updatedAt: now()});
         closeSheet(); save(); toast('저장했어요');
       }
       if (b.id === 'f-cancel') cancelTx(t.id);
@@ -556,9 +562,9 @@
           <div class="w-24 shrink-0 flex justify-center">${itemPic(i, i.kind === 'COIN' && !i.photo ? 'w-14 h-14' : 'w-24 h-14')}</div>
           <div class="flex-1 min-w-0"><div class="text-lg font-black">${i.denom < 1 ? Math.round(i.denom*100) + '센트' : fmt(i.denom) + ' ' + esc(c.symbol)}</div>
             <div class="text-[13px] text-gray-500 truncate">${i.kind === 'NOTE' ? '지폐' : '동전'}${i.story ? ' · ' + esc(i.story) : ''}</div></div>
-          <div class="flex items-center gap-1 shrink-0"><button data-qty="${i.id}" data-d="-1" class="w-10 h-10 rounded-xl bg-gray-100 text-lg font-bold">−</button>
-            <span class="w-9 text-center text-base font-extrabold">${i.qty}${i.kind === 'NOTE' ? '장' : '개'}</span>
-            <button data-qty="${i.id}" data-d="1" class="w-10 h-10 rounded-xl bg-gray-100 text-lg font-bold">+</button></div></div>`).join('')}</div>`;
+          <div class="flex items-center gap-1 shrink-0">${parent ? `<button data-qty="${i.id}" data-d="-1" class="w-10 h-10 rounded-xl bg-gray-100 text-lg font-bold">−</button>` : ''}
+            <span class="${parent ? 'w-9' : 'px-3 py-2 rounded-xl bg-slate-100'} text-center text-base font-extrabold">${i.qty}${i.kind === 'NOTE' ? '장' : '개'}</span>
+            ${parent ? `<button data-qty="${i.id}" data-d="1" class="w-10 h-10 rounded-xl bg-gray-100 text-lg font-bold">+</button>` : ''}</div></div>`).join('')}</div>`;
     }).join('');
   }
 
@@ -954,7 +960,7 @@
     $('parent-bar').classList.toggle('hidden', !parent);
     $('pin-note').textContent = S.settings.pin === '0000' ? '번호가 처음 값(0000)이에요. 설정에서 바꿔 주세요' : '';
     const fb = $('fab-btn');
-    if (k) { fb.textContent = parent ? '+ 용돈 기록하기' : '🛍️ 이거 사고 싶어요'; fb.className = `press w-full py-4 rounded-2xl text-white font-bold text-lg shadow-lg ${parent ? 'bg-blue-600' : 'bg-amber-500'}`; }
+    if (k) { fb.textContent = parent ? '+ 용돈 기록하기' : '✏️ 쓴 돈 적기'; fb.className = `press w-full py-4 rounded-2xl text-white font-bold text-lg shadow-lg ${parent ? 'bg-blue-600' : 'bg-rose-500'}`; }
     else { fb.textContent = '+ 지폐·동전 등록하기'; fb.className = 'press w-full py-4 rounded-2xl text-white font-bold text-lg shadow-lg bg-slate-900'; }
     renderKrw(); renderFx();
     if (!k) drawMap();
@@ -963,14 +969,15 @@
 
   $('tab-krw').onclick = () => { mode = 'KRW'; render(); };
   $('tab-fx').onclick = () => { mode = 'FX'; render(); };
-  $('fab-btn').onclick = () => mode === 'FX' ? pickCountrySheet() : parent ? txSheet() : requestSheet();
+  $('fab-btn').onclick = () => mode === 'FX' ? pickCountrySheet() : txSheet();
   document.getElementById('app').addEventListener('click', e => {
-    const b = e.target.closest('[data-edit],[data-approve],[data-decline],[data-country],[data-qty]'); if (!b) return;
-    if (b.dataset.edit) txSheet(b.dataset.edit);
+    const b = e.target.closest('[data-edit],[data-approve],[data-decline],[data-country],[data-qty],[data-ask]'); if (!b) return;
+    if (b.dataset.ask) requestSheet();
+    else if (b.dataset.edit && parent) txSheet(b.dataset.edit);
     else if (b.dataset.approve) approveReq(b.dataset.approve);
     else if (b.dataset.decline) declineReq(b.dataset.decline);
     else if (b.dataset.country) countrySheet(b.dataset.country);
-    else if (b.dataset.qty) changeQty(b.dataset.qty, Number(b.dataset.d));
+    else if (b.dataset.qty && parent) changeQty(b.dataset.qty, Number(b.dataset.d));
   });
   render();
   (async () => {
