@@ -57,6 +57,7 @@
           <div><div class="text-[13px] font-semibold text-gray-400">지금까지 쓴 돈</div><div id="tot-out" class="text-lg font-extrabold text-gray-700"></div></div>
         </div>
       </section>
+      <div id="mission-box"></div>
       <div id="gift-box"></div>
       <div id="req-box"></div>
       <section class="card p-5">
@@ -251,7 +252,7 @@
   const OLD_DRIVE_NAME = 'ian_allowance_data.json';
   const MAP_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json';
   const OLD_CAT = {'엄마/아빠 용돈':'엄마·아빠 용돈','기타 수입':'기타로 받은 돈','장난감/레고':'장난감·레고','간식/음료':'간식·음료','책/보드게임':'책·보드게임','기타 지출':'기타로 쓴 돈'};
-  const emptyState = () => ({settings: {pin: '0000', pinUpdatedAt: 0}, transactions: [], requests: [], fx: [], gifts: []});
+  const emptyState = () => ({settings: {pin: '0000', pinUpdatedAt: 0}, transactions: [], requests: [], fx: [], gifts: [], missions: [], claims: []});
 
   let mode = 'KRW', parent = false, map = null;
   const $ = id => document.getElementById(id);
@@ -354,6 +355,7 @@
     $('tot-out').textContent = `-${fmt(L.tout)}원`;
     $('tx-count').textContent = `${S.transactions.filter(t => !t.deleted).length}건`;
 
+    renderMissions();
     renderGifts();
 
     // 사고 싶어요 요청
@@ -464,6 +466,121 @@
     };
     paint();
   }
+  // ---------- 미션: 하면 용돈 (엄마·아빠 확인 후 지급) ----------
+  ICON['미션 보상'] = '🎯'; ICON['연속 보너스'] = '🔥';
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const addDays = (s, n) => { const d = parseD(s); d.setDate(d.getDate() + n); return ymd(d); };
+  const weekKey = s => { const d = parseD(s); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return ymd(d); };
+  const periodOf = (m, day) => m.repeat === 'daily' ? day : m.repeat === 'weekly' ? weekKey(day) : 'once';
+  const REPEAT_LABEL = {once: '한 번', daily: '매일', weekly: '매주'};
+  const MISSIONS = () => (S.missions || []).filter(m => !m.deleted);
+  const CLAIMS = () => (S.claims || []).filter(c => !c.deleted);
+  const claimFor = (m, period) => CLAIMS().find(c => c.missionId === m.id && c.period === period && c.status !== 'REJECTED');
+  // 끝 날짜에서 거꾸로 이어진 성공 일수
+  function streakUntil(m, end) {
+    const ok = new Set(CLAIMS().filter(c => c.missionId === m.id && c.status === 'APPROVED').map(c => c.period));
+    let n = 0, d = end; while (ok.has(d)) { n++; d = addDays(d, -1); } return n;
+  }
+  const currentStreak = m => { const t = today(); return streakUntil(m, t) || streakUntil(m, addDays(t, -1)); };
+
+  function renderMissions() {
+    const ms = MISSIONS(), t = today();
+    if (!ms.length && !parent) { $('mission-box').innerHTML = ''; return; }
+    const pend = CLAIMS().filter(c => c.status === 'PENDING' && ms.some(m => m.id === c.missionId)).sort((a, b) => a.date.localeCompare(b.date));
+    const row = m => {
+      const c = claimFor(m, periodOf(m, t)), st = m.repeat === 'daily' ? currentStreak(m) : 0;
+      let right;
+      if (parent) right = `<button data-medit="${m.id}" class="px-3 py-2 rounded-xl bg-gray-100 text-sm font-bold shrink-0">고치기</button>`;
+      else if (!c) right = `<button data-mclaim="${m.id}" class="press px-3.5 py-2.5 rounded-xl bg-emerald-500 text-white text-sm font-bold shrink-0">다 했어요</button>`;
+      else if (c.status === 'PENDING') right = `<span class="px-3 py-2 rounded-xl bg-amber-50 text-amber-700 text-[13px] font-bold shrink-0">확인 기다리는 중</span>`;
+      else right = `<span class="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-[13px] font-bold shrink-0">${m.repeat === 'daily' ? '오늘 완료 ✅' : m.repeat === 'weekly' ? '이번 주 완료 ✅' : '완료 ✅'}</span>`;
+      const bonus = m.repeat === 'daily' && m.streakDays ? ` · ${m.streakDays}일 연속이면 +${fmt(m.streakBonus)}원` : '';
+      return `<div class="flex items-center justify-between gap-2 py-3 border-b border-gray-100 last:border-0">
+        <div class="min-w-0"><div class="text-[15px] font-bold">${esc(m.title)} <span class="text-blue-600">+${fmt(m.reward)}원</span></div>
+          <div class="text-[13px] text-gray-500">${REPEAT_LABEL[m.repeat]}${bonus}${st ? ` · <b class="text-orange-600">🔥 ${st}일 연속</b>` : ''}</div></div>${right}</div>`;
+    };
+    $('mission-box').innerHTML = `<section class="card p-5 mb-4">
+      <div class="flex justify-between items-center mb-1"><h2 class="text-lg font-bold">🎯 미션</h2>
+        ${parent ? '<button data-madd="1" class="px-3.5 py-2 rounded-full bg-gray-900 text-white text-sm font-bold">+ 미션 만들기</button>' : ''}</div>
+      ${parent && pend.length ? pend.map(c => { const m = ms.find(x => x.id === c.missionId); return `<div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 my-2">
+        <div class="flex justify-between"><div><div class="text-base font-bold">${esc(m.title)}</div><div class="text-[13px] text-amber-700">${dayLabel(c.date)} · 이안이가 다 했대요</div></div><div class="font-extrabold whitespace-nowrap pl-2">+${fmt(m.reward)}원</div></div>
+        <div class="grid grid-cols-2 gap-2 mt-3"><button data-mreject="${c.id}" class="py-2.5 rounded-xl bg-white border border-gray-200 font-bold">아직이야</button><button data-mapprove="${c.id}" class="py-2.5 rounded-xl bg-blue-600 text-white font-bold">확인 (용돈 주기)</button></div></div>`; }).join('') : ''}
+      ${ms.length ? ms.map(row).join('') : '<div class="text-[15px] text-gray-400 py-2">아직 미션이 없어요. "+ 미션 만들기"로 시작해요</div>'}
+    </section>`;
+  }
+
+  function missionSheet(id) {
+    const m = id ? MISSIONS().find(x => x.id === id) : null;
+    let repeat = m ? m.repeat : 'daily', reward = m ? m.reward : 1000, sDays = m ? (m.streakDays || 0) : 0, sBonus = m ? (m.streakBonus || 0) : 0;
+    openSheet(m ? '미션 고치기' : '🎯 미션 만들기', `
+      <label class="block text-sm font-bold text-gray-500 mb-1">무엇을 하면?</label>
+      <input id="m-title" type="text" value="${m ? esc(m.title) : ''}" placeholder="예: 자기 전 이 닦기, 체스 퍼즐 10개" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-4">
+      <label class="block text-sm font-bold text-gray-500 mb-1.5">얼마를 줄까?</label>
+      <div id="m-rewards" class="flex flex-wrap gap-1.5 mb-2"></div>
+      <input id="m-reward" type="number" inputmode="numeric" placeholder="다른 금액이면 숫자로" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-4">
+      <label class="block text-sm font-bold text-gray-500 mb-1.5">얼마나 자주?</label>
+      <div id="m-repeats" class="grid grid-cols-3 gap-2 mb-4"></div>
+      <div id="m-streak" class="rounded-2xl bg-orange-50 border border-orange-200 p-4 mb-5"></div>
+      <button id="m-save" class="press w-full py-4 rounded-xl bg-gray-900 text-white font-bold text-lg">${m ? '저장하기' : '미션 만들기'}</button>
+      ${m ? '<button id="m-del" class="w-full mt-2 py-3 rounded-xl text-red-500 font-bold">이 미션 그만하기</button>' : ''}`);
+    const chip = (on, label, attr) => `<button ${attr} class="px-3 py-2 rounded-full text-sm font-bold border ${on ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}">${label}</button>`;
+    const paint = () => {
+      const typed = parseInt($('m-reward').value, 10);
+      $('m-rewards').innerHTML = [500, 1000, 2000, 5000].map(v => chip(!typed && reward === v, fmt(v) + '원', `data-mr="${v}"`)).join('');
+      $('m-repeats').innerHTML = ['once', 'daily', 'weekly'].map(r => `<button data-mrep="${r}" class="py-3 rounded-xl font-bold border ${repeat === r ? 'bg-gray-900 text-white border-gray-900' : 'bg-white border-gray-200'}">${REPEAT_LABEL[r]}</button>`).join('');
+      $('m-streak').classList.toggle('hidden', repeat !== 'daily');
+      $('m-streak').innerHTML = `<div class="text-[15px] font-bold mb-2">🔥 연속 성공 보너스</div>
+        <div class="flex flex-wrap gap-1.5 mb-2">${[0, 3, 5, 7].map(n => chip(sDays === n, n ? n + '일 연속' : '없음', `data-msd="${n}"`)).join('')}</div>
+        ${sDays ? `<input id="m-bonus" type="number" inputmode="numeric" value="${sBonus || ''}" placeholder="보너스 금액 (원)" class="w-full text-base p-3 bg-white rounded-xl border border-gray-200">
+        <p class="text-[13px] text-orange-700 mt-2">${sDays}일 연속 확인될 때마다 보너스를 한 번 더 줘요. 하루라도 빠지면 다시 1일부터 세요.</p>` : ''}`;
+    };
+    $('m-reward').oninput = paint;
+    $('sheet').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if ($('m-bonus')) sBonus = parseInt($('m-bonus').value, 10) || 0;
+      if (b.dataset.mr) { reward = Number(b.dataset.mr); $('m-reward').value = ''; paint(); }
+      if (b.dataset.mrep) { repeat = b.dataset.mrep; paint(); }
+      if (b.dataset.msd !== undefined) { sDays = Number(b.dataset.msd); paint(); }
+      if (b.id === 'm-save') {
+        const title = $('m-title').value.trim(), rw = parseInt($('m-reward').value, 10) || reward;
+        if (!title) { toast('미션 이름을 적어 주세요'); return; }
+        if (!(rw > 0)) { toast('금액을 확인해 주세요'); return; }
+        if (repeat === 'daily' && sDays && !(sBonus > 0)) { toast('보너스 금액을 적어 주세요'); return; }
+        const data = {title, reward: rw, repeat, streakDays: repeat === 'daily' ? sDays : 0, streakBonus: repeat === 'daily' && sDays ? sBonus : 0, updatedAt: now()};
+        S.missions = S.missions || [];
+        if (m) Object.assign(m, data); else S.missions.push({id: 'm' + uid(), ...data});
+        closeSheet(); save(); toast(m ? '미션을 고쳤어요' : '미션을 만들었어요');
+      }
+      if (b.id === 'm-del') ask('미션을 그만할까요?', '이미 받은 용돈 기록은 그대로 남아요.', '그만하기', () => { m.deleted = true; m.updatedAt = now(); closeSheet(); save(); }, true);
+    };
+    paint();
+  }
+  function claimMission(id) {
+    const m = MISSIONS().find(x => x.id === id), t = today();
+    if (!m || claimFor(m, periodOf(m, t))) return;
+    S.claims = S.claims || [];
+    S.claims.push({id: 'c' + uid(), missionId: m.id, date: t, period: periodOf(m, t), status: 'PENDING', note: '', updatedAt: now()});
+    save(); toast('엄마·아빠한테 알렸어요. 확인하면 용돈이 들어와요');
+  }
+  function approveClaim(id) {
+    const c = CLAIMS().find(x => x.id === id), m = MISSIONS().find(x => x.id === c.missionId);
+    c.status = 'APPROVED'; c.updatedAt = now();
+    const base = 't' + uid();   // 보너스가 같은 날 보상 뒤에 오도록 id 순서 고정
+    S.transactions.push({id: base + 'a', date: c.date, type: 'IN', amount: m.reward, category: '미션 보상', memo: `미션: ${m.title}`, by: 'parent', updatedAt: now()});
+    let msg = `${fmt(m.reward)}원을 줬어요`;
+    if (m.repeat === 'daily' && m.streakDays && m.streakBonus) {
+      const n = streakUntil(m, c.period);
+      if (n > 0 && n % m.streakDays === 0) {
+        S.transactions.push({id: base + 'b', date: c.date, type: 'IN', amount: m.streakBonus, category: '연속 보너스', memo: `${m.title} ${n}일 연속 성공`, by: 'parent', updatedAt: now()});
+        msg += ` · ${n}일 연속 보너스 ${fmt(m.streakBonus)}원도요!`;
+      }
+    }
+    save(); toast(msg);
+  }
+  function rejectClaim(id) {
+    const c = CLAIMS().find(x => x.id === id); c.status = 'REJECTED'; c.updatedAt = now(); save();
+  }
+
   function changeGift(id, d) {
     const g = (S.gifts || []).find(x => x.id === id); if (!g) return;
     if (g.qty + d <= 0) {
@@ -901,7 +1018,7 @@
     const sa = (a && a.settings) || {}, sb = (b && b.settings) || {};
     const pick = (sb.pin && (sb.pinUpdatedAt || 0) > (sa.pinUpdatedAt || 0)) || !sa.pin ? sb : sa;
     if (pick.pin) out.settings = {pin: pick.pin, pinUpdatedAt: pick.pinUpdatedAt || 0};
-    for (const k of ['transactions', 'requests', 'fx', 'gifts']) {
+    for (const k of ['transactions', 'requests', 'fx', 'gifts', 'missions', 'claims']) {
       const m = new Map();
       for (const x of [...((a && a[k]) || []), ...((b && b[k]) || [])]) {
         const cur = m.get(x.id);
@@ -1131,8 +1248,13 @@
   $('tab-fx').onclick = () => { mode = 'FX'; render(); };
   $('fab-btn').onclick = () => mode === 'FX' ? pickCountrySheet() : txSheet();
   document.getElementById('app').addEventListener('click', e => {
-    const b = e.target.closest('[data-edit],[data-approve],[data-decline],[data-country],[data-qty],[data-ask],[data-gift-add],[data-gq]'); if (!b) return;
-    if (b.dataset.giftAdd && parent) giftSheet();
+    const b = e.target.closest('[data-edit],[data-approve],[data-decline],[data-country],[data-qty],[data-ask],[data-gift-add],[data-gq],[data-madd],[data-medit],[data-mclaim],[data-mapprove],[data-mreject]'); if (!b) return;
+    if (b.dataset.madd && parent) missionSheet();
+    else if (b.dataset.medit && parent) missionSheet(b.dataset.medit);
+    else if (b.dataset.mclaim && !parent) claimMission(b.dataset.mclaim);
+    else if (b.dataset.mapprove && parent) approveClaim(b.dataset.mapprove);
+    else if (b.dataset.mreject && parent) rejectClaim(b.dataset.mreject);
+    else if (b.dataset.giftAdd && parent) giftSheet();
     else if (b.dataset.gq && parent) changeGift(b.dataset.gq, Number(b.dataset.d));
     else if (b.dataset.ask) requestSheet();
     else if (b.dataset.edit && parent) txSheet(b.dataset.edit);
