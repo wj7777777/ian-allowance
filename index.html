@@ -883,7 +883,7 @@
     renderWall();
   }
   // 막는 화면: 1) 로그인 → 2) 가족 대표 계정 적기 → 3) 대표 계정의 가족 폴더 찾기
-  let wallMode = '', wallKey = '', myMail = '';
+  let wallMode = '', wallKey = '', myMail = '', wallList = [];
   function renderWall() {
     const needLogin = !tokenOK() || syncErr === 'auth';
     const show = needLogin || !dev.folderId;
@@ -902,9 +902,13 @@
       <input id="wall-master" type="email" value="${esc(dev.master || '')}" placeholder="대표 구글 이메일" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200">
       ${btn('wall-master-go', '가족 폴더 찾기', true)}`;
     else if (wallMode === 'finding') html = `<div class="text-5xl mb-3">🔎</div><div class="text-xl font-black mb-2">가족 폴더를 찾고 있어요</div><p class="text-[15px] text-gray-600">잠깐만 기다려 주세요…</p>`;
+    else if (wallMode === 'choose') html = `<div class="text-5xl mb-3">📁</div><div class="text-xl font-black mb-2">공유받은 가족 폴더가 있어요</div>
+      <p class="text-[15px] text-gray-600 mb-3 text-left">적은 대표 계정과 주소가 조금 달라서 바로 못 찾았어요. 가족이 같이 쓰는 폴더를 눌러 주세요.</p>
+      <div class="space-y-2 text-left">${wallList.map(f => { const o = (f.owners || [])[0] || {}; return `<button data-wfid="${esc(f.id)}" data-wowner="${esc(o.emailAddress || '')}" class="w-full p-4 rounded-xl bg-gray-50 border border-gray-200 text-left"><div class="font-bold">${esc(o.displayName || '공유받은 폴더')}</div><div class="text-[13px] text-gray-500">${esc(o.emailAddress || '')}</div></button>`; }).join('')}</div>
+      ${btn('wall-change', '대표 계정 다시 적기')}`;
     else if (wallMode === 'notinvited') html = `<div class="text-5xl mb-3">✉️</div><div class="text-xl font-black mb-2">아직 초대를 받지 못했어요</div>
-      <p class="text-[15px] text-gray-600 mb-3 text-left">대표 계정(<b>${esc(dev.master)}</b>) 기기에서 엄마·아빠 → 설정을 열고, 이 계정(<b>${esc(myMail)}</b>)을 초대해 주세요. 초대한 뒤 "다시 찾기"를 눌러요.</p>
-      ${btn('wall-find', '다시 찾기', true)}${btn('wall-change', '대표 계정 다시 적기')}`;
+      <p class="text-[15px] text-gray-600 mb-3 text-left">대표 계정(<b>${esc(dev.master)}</b>) 기기에서 엄마·아빠 → 설정을 열고, 이 계정(<b>${esc(myMail)}</b>)을 초대해 주세요. 초대한 뒤 "다시 찾기"를 눌러요. 이미 초대받았다면 로그인할 때 Google Drive 권한이 빠졌을 수 있어요.</p>
+      ${btn('wall-find', '다시 찾기', true)}${btn('wall-consent', 'Drive 권한 다시 허용하기')}${btn('wall-change', '대표 계정 다시 적기')}`;
     else html = `<div class="text-5xl mb-3">⚠️</div><div class="text-xl font-black mb-2">가족 폴더를 찾지 못했어요</div><p class="text-[15px] text-gray-600 mb-3">인터넷 연결을 확인하고 다시 시도해 주세요.</p>${btn('wall-find', '다시 찾기', true)}${btn('wall-change', '대표 계정 다시 적기')}`;
     $('wall-box').innerHTML = html;
   }
@@ -918,6 +922,8 @@
     }
     if (b.id === 'wall-find') findFamily();
     if (b.id === 'wall-change') { wallMode = 'master'; renderWall(); }
+    if (b.id === 'wall-consent') { needConsent = true; wallMode = ''; connect(() => findFamily()); }
+    if (b.dataset.wfid) { if (b.dataset.wowner) { dev.master = b.dataset.wowner.toLowerCase(); saveDev(); } useFolder(b.dataset.wfid, '가족 폴더에 연결했어요'); }
   };
   setInterval(syncChip, 30000);
   $('sync-chip').onclick = () => {
@@ -969,6 +975,9 @@
         return useFolder(best ? best.id : folders[0].id, '가족 폴더에 연결했어요');
       }
       if (myMail === dev.master) return await createFolder();
+      // 소유자 이메일 검색으로 못 찾으면(별칭 주소 등) 공유받은 같은 이름 폴더를 직접 보여 줌
+      const shared = (await findFiles(`mimeType='application/vnd.google-apps.folder' and name='${FOLDER_NAME}' and trashed=false`, 'files(id,name,ownedByMe,owners(displayName,emailAddress))')).filter(f => !f.ownedByMe);
+      if (shared.length) { wallList = shared; wallMode = 'choose'; renderWall(); return; }
       wallMode = 'notinvited'; renderWall();
     } catch (e) { wallMode = e.message === 'auth' ? '' : 'error'; syncChip(); }
   }
