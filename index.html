@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>이안이 용돈기입장</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <style>
+    body { font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif; background-color: #F2F4F6; color: #191F28; -webkit-tap-highlight-color: transparent; }
+    .card { background: #FFFFFF; border-radius: 20px; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.03); }
+    .btn-press:active { transform: scale(0.97); transition: transform 0.1s; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  </style>
+</head>
+<body class="min-h-screen pb-24">
+  <div id="app" class="max-w-md mx-auto px-4 pt-4">
+    <!-- 상단 헤더 -->
+    <header class="flex items-center justify-between mb-4">
+      <div class="flex items-center gap-2">
+        <span class="text-xl font-extrabold tracking-tight text-gray-900">이안이 은행</span>
+        <span id="sync-badge" class="text-xs px-2.5 py-1 rounded-full bg-gray-200 text-gray-600 font-medium">로컬 모드</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-google-login" onclick="handleGoogleAuth()" class="btn-press text-xs font-semibold px-3 py-1.5 rounded-full bg-blue-600 text-white shadow-sm">
+          Google 드라이브 로그인
+        </button>
+        <button id="btn-sync-now" onclick="syncFromDrive()" class="hidden btn-press p-1.5 rounded-full bg-white text-gray-600 border border-gray-200" title="새로고침">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+        </button>
+        <button id="btn-parent-mode" onclick="toggleParentMode()" class="btn-press text-xs font-semibold px-3 py-1.5 rounded-full bg-white text-gray-700 border border-gray-200">
+          부모 모드
+        </button>
+      </div>
+    </header>
+
+    <!-- 부모 전용 도구 바 -->
+    <div id="parent-toolbar" class="hidden card p-3 mb-4 border border-blue-100 bg-blue-50/50">
+      <div class="flex items-center justify-between text-xs font-bold text-blue-800 mb-2">
+        <span>관리자 도구 (부모 모드 활성)</span>
+        <button onclick="openSettingsModal()" class="underline text-blue-600">설정 / PIN 변경</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="giveInterest(0.05)" class="btn-press py-2 px-3 bg-white rounded-xl text-xs font-bold text-emerald-700 border border-emerald-200 shadow-sm">
+          +5% 엄마은행 이자
+        </button>
+        <button onclick="giveInterest(0.10)" class="btn-press py-2 px-3 bg-white rounded-xl text-xs font-bold text-emerald-700 border border-emerald-200 shadow-sm">
+          +10% 보너스 이자
+        </button>
+      </div>
+    </div>
+
+    <!-- 1. 대형 잔액 카드 -->
+    <section class="card p-6 mb-4">
+      <div class="flex justify-between items-start mb-1">
+        <span class="text-sm font-semibold text-gray-500">현재 모은 용돈</span>
+        <span id="last-updated" class="text-xs text-gray-400"></span>
+      </div>
+      <div class="text-4xl font-extrabold tracking-tight text-gray-900 mb-5" id="balance-display">0원</div>
+
+      <!-- 저축 목표 프로그레스 바 -->
+      <div class="bg-gray-50 rounded-2xl p-4">
+        <div class="flex justify-between items-center text-xs font-bold mb-2">
+          <span class="text-gray-700" id="goal-title-display">목표: 새 체스 세트</span>
+          <span class="text-blue-600" id="goal-percent-display">0%</span>
+        </div>
+        <div class="w-full h-3 bg-gray-200 rounded-full overflow-hidden mb-1.5">
+          <div id="goal-progress-bar" class="h-full bg-blue-600 rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+        <div class="flex justify-between text-[11px] text-gray-500 font-medium">
+          <span id="goal-remaining-display">목표까지 0원 남음</span>
+          <span id="goal-target-display">목표액 50,000원</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 입출금 타임라인 내역 -->
+    <section class="card p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-base font-bold text-gray-900">용돈 기록</h2>
+        <span class="text-xs font-medium text-gray-400" id="tx-count">총 0건</span>
+      </div>
+      <div id="tx-list" class="space-y-3">
+        <!-- 내역 렌더링 영역 -->
+      </div>
+    </section>
+  </div>
+
+  <!-- 하단 플로팅 버튼 (부모 모드에서만 표시) -->
+  <div id="fab-container" class="hidden fixed bottom-6 left-0 right-0 max-w-md mx-auto px-4">
+    <button onclick="openTxModal()" class="btn-press w-full py-4 rounded-2xl bg-blue-600 text-white font-bold text-base shadow-lg shadow-blue-600/30">
+      + 용돈 입출금 기록하기
+    </button>
+  </div>
+
+  <!-- 입출금 입력 모달 -->
+  <div id="tx-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-lg font-bold">용돈 기록 추가</h3>
+        <button onclick="closeModal('tx-modal')" class="text-gray-400 text-xl font-bold px-2">&times;</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 mb-4 bg-gray-100 p-1 rounded-xl">
+        <button type="button" id="tab-in" onclick="setTxType('IN')" class="py-2 rounded-lg text-sm font-bold bg-white text-blue-600 shadow-sm">받았어요 (+)</button>
+        <button type="button" id="tab-out" onclick="setTxType('OUT')" class="py-2 rounded-lg text-sm font-bold text-gray-500">썼어요 (-)</button>
+      </div>
+
+      <div class="mb-3">
+        <label class="block text-xs font-bold text-gray-500 mb-1">금액 (원)</label>
+        <input type="number" id="tx-amount" placeholder="0" class="w-full text-2xl font-extrabold p-3 bg-gray-50 rounded-xl border border-gray-200 focus:outline-none focus:border-blue-500" />
+        <div class="grid grid-cols-4 gap-1.5 mt-2">
+          <button type="button" onclick="addAmount(1000)" class="py-1.5 bg-gray-100 rounded-lg text-xs font-bold text-gray-700">+1천</button>
+          <button type="button" onclick="addAmount(5000)" class="py-1.5 bg-gray-100 rounded-lg text-xs font-bold text-gray-700">+5천</button>
+          <button type="button" onclick="addAmount(10000)" class="py-1.5 bg-gray-100 rounded-lg text-xs font-bold text-gray-700">+1만</button>
+          <button type="button" onclick="addAmount(50000)" class="py-1.5 bg-gray-100 rounded-lg text-xs font-bold text-gray-700">+5만</button>
+        </div>
+      </div>
+
+      <div class="mb-3">
+        <label class="block text-xs font-bold text-gray-500 mb-1">분류 태그</label>
+        <div id="category-chips" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <div class="mb-5">
+        <label class="block text-xs font-bold text-gray-500 mb-1">메모</label>
+        <input type="text" id="tx-memo" placeholder="예: 할머니 설날 용돈, 문구점 보드게임" class="w-full text-sm p-3 bg-gray-50 rounded-xl border border-gray-200 focus:outline-none focus:border-blue-500" />
+      </div>
+
+      <button onclick="submitTx()" class="btn-press w-full py-3.5 rounded-xl bg-blue-600 text-white font-bold text-base">저장하기</button>
+    </div>
+  </div>
+
+  <!-- 설정 모달 -->
+  <div id="settings-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-lg font-bold">설정 및 동기화</h3>
+        <button onclick="closeModal('settings-modal')" class="text-gray-400 text-xl font-bold px-2">&times;</button>
+      </div>
+
+      <div class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">목표 이름</label>
+          <input type="text" id="set-goal-title" class="w-full text-sm p-2.5 bg-gray-50 rounded-xl border border-gray-200" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">목표 금액 (원)</label>
+          <input type="number" id="set-goal-target" class="w-full text-sm p-2.5 bg-gray-50 rounded-xl border border-gray-200" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">부모 모드 PIN (4자리)</label>
+          <input type="password" maxlength="4" id="set-pin" class="w-full text-sm p-2.5 bg-gray-50 rounded-xl border border-gray-200" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">Google OAuth 클라이언트 ID</label>
+          <input type="text" id="set-client-id" class="w-full text-xs p-2.5 bg-gray-50 rounded-xl border border-gray-200 font-mono" />
+        </div>
+      </div>
+
+      <button onclick="saveSettings()" class="btn-press w-full mt-6 py-3 rounded-xl bg-gray-900 text-white font-bold text-sm">설정 저장</button>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_CLIENT_ID = '678728258552-2ub0batd3kensfpn2eau5cra7vhc8mvs.apps.googleusercontent.com';
+    const DRIVE_FILE_NAME = 'ian_allowance_data.json';
+    const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+    const STORAGE_KEY = 'ian_allowance_state_v1';
+
+    let state = {
+      pin: '0000',
+      clientId: DEFAULT_CLIENT_ID,
+      goalTitle: '새 체스 세트',
+      goalTarget: 50000,
+      transactions: [],
+      updatedAt: null
+    };
+
+    let isParentMode = false;
+    let currentTxType = 'IN';
+    let selectedCategory = '할머니 용돈';
+    let accessToken = null;
+    let driveFileId = null;
+    let tokenClient = null;
+
+    const CATEGORIES = {
+      IN: ['할머니 용돈', '할아버지 용돈', '엄마/아빠 용돈', '대회 상금', '칭찬 보너스', '기타 수입'],
+      OUT: ['장난감/레고', '문구점', '간식/음료', '책/보드게임', '선물 사기', '기타 지출']
+    };
+
+    function loadLocalState() {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          state = { ...state, ...parsed };
+          if (!state.clientId) state.clientId = DEFAULT_CLIENT_ID;
+        } catch (e) {}
+      }
+      render();
+    }
+
+    function saveLocalState() {
+      state.updatedAt = new Date().toISOString();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      render();
+      if (accessToken) {
+        saveToDrive();
+      }
+    }
+
+    function handleGoogleAuth() {
+      const clientId = state.clientId || DEFAULT_CLIENT_ID;
+      if (!window.google || !google.accounts) {
+        alert('Google 인증 스크립트를 불러오는 중입니다. 잠시 후 다시 눌러주세요.');
+        return;
+      }
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: DRIVE_SCOPE,
+        callback: async (resp) => {
+          if (resp.error) {
+            alert('구글 로그인 오류: ' + resp.error);
+            return;
+          }
+          accessToken = resp.access_token;
+          updateSyncBadge('동기화 중...', 'bg-yellow-100 text-yellow-800');
+          document.getElementById('btn-google-login').textContent = '연결됨';
+          document.getElementById('btn-sync-now').classList.remove('hidden');
+          await syncFromDrive();
+        }
+      });
+      tokenClient.requestAccessToken({ prompt: '' });
+    }
+
+    function updateSyncBadge(text, classes) {
+      const badge = document.getElementById('sync-badge');
+      badge.textContent = text;
+      badge.className = `text-xs px-2.5 py-1 rounded-full font-medium ${classes}`;
+    }
+
+    async function syncFromDrive() {
+      if (!accessToken) return;
+      updateSyncBadge('불러오는 중...', 'bg-blue-100 text-blue-700');
+      try {
+        const q = encodeURIComponent(`name='${DRIVE_FILE_NAME}' and trashed=false`);
+        const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)`, {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        if (searchRes.status === 401) {
+          accessToken = null;
+          updateSyncBadge('재로그인 필요', 'bg-red-100 text-red-700');
+          document.getElementById('btn-google-login').textContent = '다시 로그인';
+          return;
+        }
+        const searchData = await searchRes.json();
+
+        if (searchData.files && searchData.files.length > 0) {
+          driveFileId = searchData.files[0].id;
+          const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+          });
+          const remoteState = await fileRes.json();
+          if (remoteState && Array.isArray(remoteState.transactions)) {
+            state = { ...state, ...remoteState, clientId: state.clientId };
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            render();
+          }
+          updateSyncBadge('동기화 완료', 'bg-emerald-100 text-emerald-700');
+        } else {
+          await saveToDrive();
+        }
+      } catch (err) {
+        console.error(err);
+        updateSyncBadge('동기화 오류', 'bg-red-100 text-red-700');
+      }
+    }
+
+    async function saveToDrive() {
+      if (!accessToken) return;
+      updateSyncBadge('저장 중...', 'bg-blue-100 text-blue-700');
+      try {
+        const metadata = { name: DRIVE_FILE_NAME, mimeType: 'application/json' };
+        const boundary = '-------314159265358979323846';
+        const delimiter = `\r\n--${boundary}\r\n`;
+        const closeDelim = `\r\n--${boundary}--`;
+
+        const body =
+          delimiter +
+          'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+          JSON.stringify(metadata) +
+          delimiter +
+          'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+          JSON.stringify(state) +
+          closeDelim;
+
+        const url = driveFileId
+          ? `https://www.googleapis.com/upload/drive/v3/files/${driveFileId}?uploadType=multipart`
+          : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+        const method = driveFileId ? 'PATCH' : 'POST';
+
+        const res = await fetch(url, {
+          method,
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': `multipart/related; boundary="${boundary}"`
+          },
+          body
+        });
+        const data = await res.json();
+        if (data.id) driveFileId = data.id;
+        updateSyncBadge('동기화 완료', 'bg-emerald-100 text-emerald-700');
+      } catch (err) {
+        console.error(err);
+        updateSyncBadge('저장 실패', 'bg-red-100 text-red-700');
+      }
+    }
+
+    function toggleParentMode() {
+      if (isParentMode) {
+        isParentMode = false;
+        render();
+        return;
+      }
+      const inputPin = prompt('부모 모드 PIN 번호 4자리를 입력하세요 (초기값: 0000)');
+      if (inputPin === state.pin) {
+        isParentMode = true;
+        render();
+      } else if (inputPin !== null) {
+        alert('PIN 번호가 일치하지 않습니다.');
+      }
+    }
+
+    function openTxModal() {
+      document.getElementById('tx-amount').value = '';
+      document.getElementById('tx-memo').value = '';
+      setTxType('IN');
+      document.getElementById('tx-modal').classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function setTxType(type) {
+      currentTxType = type;
+      const tabIn = document.getElementById('tab-in');
+      const tabOut = document.getElementById('tab-out');
+      if (type === 'IN') {
+        tabIn.className = 'py-2 rounded-lg text-sm font-bold bg-white text-blue-600 shadow-sm';
+        tabOut.className = 'py-2 rounded-lg text-sm font-bold text-gray-500';
+      } else {
+        tabOut.className = 'py-2 rounded-lg text-sm font-bold bg-white text-red-500 shadow-sm';
+        tabIn.className = 'py-2 rounded-lg text-sm font-bold text-gray-500';
+      }
+      selectedCategory = CATEGORIES[type][0];
+      renderCategoryChips();
+    }
+
+    function renderCategoryChips() {
+      const container = document.getElementById('category-chips');
+      container.innerHTML = CATEGORIES[currentTxType].map(cat => `
+        <button type="button" onclick="selectCategory('${cat}')"
+          class="px-3 py-1.5 rounded-full text-xs font-bold border ${selectedCategory === cat ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}">
+          ${cat}
+        </button>
+      `).join('');
+    }
+
+    function selectCategory(cat) {
+      selectedCategory = cat;
+      renderCategoryChips();
+    }
+
+    function addAmount(val) {
+      const input = document.getElementById('tx-amount');
+      input.value = (parseInt(input.value || '0', 10) + val);
+    }
+
+    function submitTx() {
+      const amount = parseInt(document.getElementById('tx-amount').value, 10);
+      const memo = document.getElementById('tx-memo').value.trim();
+      if (!amount || amount <= 0) {
+        alert('올바른 금액을 입력해주세요.');
+        return;
+      }
+      const newTx = {
+        id: Date.now().toString(),
+        date: new Date().toISOString(),
+        type: currentTxType,
+        amount,
+        category: selectedCategory,
+        memo
+      };
+      state.transactions.unshift(newTx);
+      closeModal('tx-modal');
+      saveLocalState();
+    }
+
+    function deleteTx(id) {
+      if (!confirm('이 용돈 기록을 삭제할까요?')) return;
+      state.transactions = state.transactions.filter(t => t.id !== id);
+      saveLocalState();
+    }
+
+    function giveInterest(rate) {
+      const balance = getBalance();
+      if (balance <= 0) {
+        alert('잔액이 0원이라 이자를 계산할 수 없습니다.');
+        return;
+      }
+      const interest = Math.round((balance * rate) / 100) * 100;
+      if (interest <= 0) {
+        alert('지급할 이자 금액이 너무 적습니다.');
+        return;
+      }
+      if (!confirm(`현재 잔액 ${balance.toLocaleString()}원의 ${rate * 100}%인 ${interest.toLocaleString()}원을 이자로 지급할까요?`)) return;
+      state.transactions.unshift({
+        id: Date.now().toString(),
+        date: new Date().toISOString(),
+        type: 'IN',
+        amount: interest,
+        category: '엄마은행 이자',
+        memo: `저축 응원 이자 (${Math.round(rate * 100)}%)`
+      });
+      saveLocalState();
+    }
+
+    function openSettingsModal() {
+      document.getElementById('set-goal-title').value = state.goalTitle;
+      document.getElementById('set-goal-target').value = state.goalTarget;
+      document.getElementById('set-pin').value = state.pin;
+      document.getElementById('set-client-id').value = state.clientId;
+      document.getElementById('settings-modal').classList.remove('hidden');
+    }
+
+    function saveSettings() {
+      const title = document.getElementById('set-goal-title').value.trim();
+      const target = parseInt(document.getElementById('set-goal-target').value, 10);
+      const pin = document.getElementById('set-pin').value.trim();
+      const cid = document.getElementById('set-client-id').value.trim();
+
+      if (title) state.goalTitle = title;
+      if (target > 0) state.goalTarget = target;
+      if (/^\d{4}$/.test(pin)) state.pin = pin;
+      if (cid) state.clientId = cid;
+
+      closeModal('settings-modal');
+      saveLocalState();
+    }
+
+    function getBalance() {
+      return state.transactions.reduce((acc, tx) => {
+        return tx.type === 'IN' ? acc + tx.amount : acc - tx.amount;
+      }, 0);
+    }
+
+    function render() {
+      const balance = getBalance();
+      document.getElementById('balance-display').textContent = `${balance.toLocaleString()}원`;
+
+      const pct = Math.min(100, Math.max(0, Math.round((balance / state.goalTarget) * 100)));
+      const remaining = Math.max(0, state.goalTarget - balance);
+      document.getElementById('goal-title-display').textContent = `목표: ${state.goalTitle}`;
+      document.getElementById('goal-percent-display').textContent = `${pct}%`;
+      document.getElementById('goal-progress-bar').style.width = `${pct}%`;
+      document.getElementById('goal-remaining-display').textContent = remaining > 0 ? `목표까지 ${remaining.toLocaleString()}원 남음` : '목표 달성 완료! 🎉';
+      document.getElementById('goal-target-display').textContent = `목표액 ${state.goalTarget.toLocaleString()}원`;
+
+      const btnParent = document.getElementById('btn-parent-mode');
+      const toolbar = document.getElementById('parent-toolbar');
+      const fab = document.getElementById('fab-container');
+      if (isParentMode) {
+        btnParent.textContent = '이안이 모드로';
+        btnParent.className = 'btn-press text-xs font-semibold px-3 py-1.5 rounded-full bg-gray-900 text-white';
+        toolbar.classList.remove('hidden');
+        fab.classList.remove('hidden');
+      } else {
+        btnParent.textContent = '부모 모드';
+        btnParent.className = 'btn-press text-xs font-semibold px-3 py-1.5 rounded-full bg-white text-gray-700 border border-gray-200';
+        toolbar.classList.add('hidden');
+        fab.classList.add('hidden');
+      }
+
+      document.getElementById('tx-count').textContent = `총 ${state.transactions.length}건`;
+      const listEl = document.getElementById('tx-list');
+      if (state.transactions.length === 0) {
+        listEl.innerHTML = `<div class="text-center py-8 text-sm text-gray-400">아직 기록된 용돈 내역이 없어요.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = state.transactions.map(tx => {
+        const d = new Date(tx.date);
+        const dateStr = `${d.getMonth() + 1}월 ${d.getDate()}일`;
+        const isIn = tx.type === 'IN';
+        return `
+          <div class="flex items-center justify-between py-2.5 border-b border-gray-100 last:border-0">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-2xl flex items-center justify-center font-bold text-sm ${isIn ? 'bg-blue-50 text-blue-600' : 'bg-red-50 text-red-500'}">
+                ${isIn ? '+' : '-'}
+              </div>
+              <div>
+                <div class="text-sm font-bold text-gray-900">${tx.category}</div>
+                <div class="text-xs text-gray-400">${dateStr}${tx.memo ? ' · ' + tx.memo : ''}</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-extrabold ${isIn ? 'text-blue-600' : 'text-gray-900'}">
+                ${isIn ? '+' : '-'}${tx.amount.toLocaleString()}원
+              </span>
+              ${isParentMode ? `<button onclick="deleteTx('${tx.id}')" class="text-xs text-gray-300 hover:text-red-500 px-1">삭제</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    loadLocalState();
+  </script>
+</body>
+</html>
