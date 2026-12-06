@@ -511,7 +511,7 @@
         <div class="flex justify-between items-center mb-1"><h3 class="text-base font-bold">👵 할머니 미션</h3>
           ${parent ? '<button data-gmadd="1" class="px-3 py-1.5 rounded-full bg-gray-100 text-sm font-bold">+ 할머니 미션</button>' : ''}</div>
         ${gms.length ? gms.map(g => `<div class="flex items-center justify-between gap-2 py-2.5">
-          <div class="min-w-0"><div class="text-[15px] font-bold">${esc(g.title)} <span class="text-blue-600">+${fmt(g.reward)}원</span></div><div class="text-[13px] text-gray-500">할머니가 확인하고 바로 주세요</div></div>
+          <div class="min-w-0"><div class="text-[15px] font-bold">${esc(g.title)} <span class="text-blue-600">+${fmt(g.reward)}원</span></div><div class="text-[13px] text-gray-500">${GM_REPEAT[g.repeat || 'any']}${g.repeat === 'daily' && g.streakDays ? ` · ${g.streakDays}일 연속이면 +${fmt(g.streakBonus)}원` : ''}${g.repeat === 'daily' && gStreak(g) ? ` · <b class="text-orange-600">🔥 ${gStreak(g)}일 연속</b>` : ''} · 할머니가 확인하고 주세요</div></div>
           ${parent ? `<button data-gmedit="${g.id}" class="px-3 py-2 rounded-xl bg-gray-100 text-sm font-bold shrink-0">고치기</button>` : ''}</div>`).join('')
           : '<div class="text-[13px] text-gray-400 py-1">할머니 페이지에 보일 미션을 만들어요</div>'}
       </div>` : ''}
@@ -520,32 +520,53 @@
 
   // ---------- 할머니 미션 (할머니 페이지에서 바로 용돈 주기) ----------
   const GMISSIONS = () => (S.gmissions || []).filter(g => !g.deleted);
+  const GM_REPEAT = {any: '언제든', daily: '매일', weekly: '매주', once: '한 번'};
+  // 할머니가 매일 미션을 며칠 연속으로 주셨는지 (오늘 또는 어제까지)
+  function gStreak(g) {
+    const days = new Set(S.transactions.filter(t => t.gmId === g.id && !t.bonus && !t.deleted).map(t => t.date));
+    const count = end => { let n = 0, d = end; while (days.has(d)) { n++; d = addDays(d, -1); } return n; };
+    return count(today()) || count(addDays(today(), -1));
+  }
   function gmissionSheet(id) {
     const g = id ? GMISSIONS().find(x => x.id === id) : null;
-    let reward = g ? g.reward : 10000;
+    let reward = g ? g.reward : 10000, repeat = g ? (g.repeat || 'any') : 'any', sDays = g ? (g.streakDays || 0) : 0, sBonus = g ? (g.streakBonus || 0) : 0;
     openSheet(g ? '할머니 미션 고치기' : '👵 할머니 미션 만들기', `
       <p class="text-[15px] text-gray-600 mb-3">할머니 페이지에 보이는 미션이에요. 할머니가 누르면 바로 "할머니 용돈"으로 들어가요.</p>
       <label class="block text-sm font-bold text-gray-500 mb-1">무엇을 하면?</label>
       <input id="gm-title" type="text" value="${g ? esc(g.title) : ''}" placeholder="예: 체스 대회 나가면, 받아쓰기 100점" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-4">
       <label class="block text-sm font-bold text-gray-500 mb-1.5">얼마를?</label>
       <div id="gm-rewards" class="flex flex-wrap gap-1.5 mb-2"></div>
-      <input id="gm-reward" type="number" inputmode="numeric" placeholder="다른 금액이면 숫자로" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-5">
+      <input id="gm-reward" type="number" inputmode="numeric" placeholder="다른 금액이면 숫자로" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-4">
+      <label class="block text-sm font-bold text-gray-500 mb-1.5">할머니가 얼마나 자주 줄 수 있어?</label>
+      <div id="gm-repeats" class="grid grid-cols-4 gap-2 mb-4"></div>
+      <div id="gm-streak" class="rounded-2xl bg-orange-50 border border-orange-200 p-4 mb-5"></div>
       <button id="gm-save" class="press w-full py-4 rounded-xl bg-gray-900 text-white font-bold text-lg">${g ? '저장하기' : '만들기'}</button>
       ${g ? '<button id="gm-del" class="w-full mt-2 py-3 rounded-xl text-red-500 font-bold">이 할머니 미션 빼기</button>' : ''}`);
     const paint = () => {
       const typed = parseInt($('gm-reward').value, 10);
       $('gm-rewards').innerHTML = [1000, 5000, 10000, 30000, 50000].map(v => `<button data-gmr="${v}" class="px-3 py-2 rounded-full text-sm font-bold border ${!typed && reward === v ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}">${fmt(v)}원</button>`).join('');
+      $('gm-repeats').innerHTML = ['any', 'daily', 'weekly', 'once'].map(r => `<button data-gmrep="${r}" class="py-3 rounded-xl text-sm font-bold border ${repeat === r ? 'bg-gray-900 text-white border-gray-900' : 'bg-white border-gray-200'}">${GM_REPEAT[r]}</button>`).join('');
+      $('gm-streak').classList.toggle('hidden', repeat !== 'daily');
+      $('gm-streak').innerHTML = `<div class="text-[15px] font-bold mb-2">🔥 연속 보너스</div>
+        <div class="flex flex-wrap gap-1.5 mb-2">${[0, 3, 5, 7].map(n => `<button data-gmsd="${n}" class="px-3 py-2 rounded-full text-sm font-bold border ${sDays === n ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}">${n ? n + '일 연속' : '없음'}</button>`).join('')}</div>
+        ${sDays ? `<input id="gm-bonus" type="number" inputmode="numeric" value="${sBonus || ''}" placeholder="보너스 금액 (원)" class="w-full text-base p-3 bg-white rounded-xl border border-gray-200">
+        <p class="text-[13px] text-orange-700 mt-2">할머니가 ${sDays}일 연속으로 누를 때마다 보너스가 같이 들어가요. 하루라도 빠지면 다시 1일부터 세요.</p>` : ''}`;
     };
     $('gm-reward').oninput = paint;
     $('sheet').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
+      if ($('gm-bonus')) sBonus = parseInt($('gm-bonus').value, 10) || 0;
       if (b.dataset.gmr) { reward = Number(b.dataset.gmr); $('gm-reward').value = ''; paint(); }
+      if (b.dataset.gmrep) { repeat = b.dataset.gmrep; paint(); }
+      if (b.dataset.gmsd !== undefined) { sDays = Number(b.dataset.gmsd); paint(); }
       if (b.id === 'gm-save') {
         const title = $('gm-title').value.trim(), rw = parseInt($('gm-reward').value, 10) || reward;
         if (!title) { toast('미션 이름을 적어 주세요'); return; }
         if (!(rw > 0)) { toast('금액을 확인해 주세요'); return; }
+        if (repeat === 'daily' && sDays && !(sBonus > 0)) { toast('보너스 금액을 적어 주세요'); return; }
+        const data = {title, reward: rw, repeat, streakDays: repeat === 'daily' ? sDays : 0, streakBonus: repeat === 'daily' && sDays ? sBonus : 0, updatedAt: now()};
         S.gmissions = S.gmissions || [];
-        if (g) Object.assign(g, {title, reward: rw, updatedAt: now()}); else S.gmissions.push({id: 'gm' + uid(), title, reward: rw, updatedAt: now()});
+        if (g) Object.assign(g, data); else S.gmissions.push({id: 'gm' + uid(), ...data});
         closeSheet(); save(); toast('할머니 미션을 저장했어요');
       }
       if (b.id === 'gm-del') ask('할머니 미션을 뺄까요?', '이미 받은 용돈 기록은 그대로 남아요.', '빼기', () => { g.deleted = true; g.updatedAt = now(); closeSheet(); save(); }, true);
