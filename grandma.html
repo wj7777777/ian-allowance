@@ -92,6 +92,8 @@
           ${m.done ? `<div class="w-full py-4 rounded-2xl bg-stone-200 text-stone-500 text-xl font-black text-center">${m.repeat === 'daily' ? '오늘은 이미 주셨어요' : m.repeat === 'weekly' ? '이번 주는 이미 주셨어요' : '이미 주셨어요'}</div>`
             : `<button data-mid="${esc(m.id)}" class="press w-full py-4 rounded-2xl bg-orange-500 text-white text-xl font-black">${fmt(m.reward)}원 주기</button>`}</div>`).join('')}</div></section>` : ''}
       <section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-3">💌 그냥 용돈 주기</h2>
+        ${(state.presets || []).length ? `<div class="space-y-3 mb-5">${state.presets.map(x => `<button data-pid="${esc(x.id)}" class="press w-full py-4 px-4 rounded-2xl bg-rose-50 border-2 border-rose-200 text-left flex justify-between items-center gap-2"><span class="text-xl font-black min-w-0">${esc(x.label)}</span><span class="text-xl font-black text-rose-600 shrink-0">${fmt(x.amount)}원 주기</span></button>`).join('')}</div>
+          <p class="text-lg font-bold text-stone-500 mb-2">다른 금액으로 주기</p>` : ''}
         <div class="grid grid-cols-2 gap-3 mb-3">${[5000, 10000, 30000, 50000].map(v => `<button data-amt="${v}" class="press py-4 rounded-2xl bg-stone-100 text-xl font-black border-2 border-transparent">${fmt(v)}원</button>`).join('')}</div>
         <input id="free-amt" type="number" inputmode="numeric" placeholder="다른 금액 (숫자만)" class="w-full text-xl p-4 rounded-2xl border-2 border-stone-300 mb-3">
         <input id="free-memo" type="text" maxlength="60" placeholder="이안이에게 한마디 (안 써도 돼요)" class="w-full text-xl p-4 rounded-2xl border-2 border-stone-300 mb-4">
@@ -107,6 +109,7 @@
     $('main').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.amt) { picked = Number(b.dataset.amt); $('free-amt').value = ''; paint(); }
+      if (b.dataset.pid) { const x = state.presets.find(y => y.id === b.dataset.pid); confirmGive(`"${x.label}"`, x.amount, {presetId: x.id}); }
       if (b.dataset.mid) { const m = ms.find(x => x.id === b.dataset.mid); confirmGive(`"${m.title}"`, m.reward, {missionId: m.id}); }
       if (b.id === 'free-go') {
         const amt = parseInt($('free-amt').value, 10) || picked;

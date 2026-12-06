@@ -50,6 +50,7 @@ function doPost(e) {
     const data = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
     data.transactions = data.transactions || [];
     const missions = (data.gmissions || []).filter(function (m) { return !m.deleted; });
+    const presets = (data.gpresets || []).filter(function (x) { return !x.deleted; });
 
     const today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
     let bonusGiven = 0;
@@ -61,6 +62,11 @@ function doPost(e) {
         if (periodOf(m, today) && givenIn(data, m, today)) return out({ok: false, error: 'done'});
         amount = Number(m.reward);
         memo = '할머니 미션: ' + m.title;
+      } else if (req.presetId) {
+        const pr = presets.filter(function (x) { return x.id === req.presetId; })[0];
+        if (!pr) return out({ok: false, error: 'preset'});
+        amount = Number(pr.amount);
+        memo = String(req.memo || '').trim().slice(0, 60) || pr.label;
       } else {
         amount = Math.floor(Number(req.amount));
         memo = String(req.memo || '').trim().slice(0, 60) || '할머니가 주신 용돈';
@@ -97,6 +103,7 @@ function doPost(e) {
           done: !!(periodOf(m, today) && givenIn(data, m, today)),
           streak: m.repeat === 'daily' ? (streakOf(data, m.id, today) || streakOf(data, m.id, addDays(today, -1))) : 0};
       }),
+      presets: presets.map(function (x) { return {id: x.id, label: x.label, amount: x.amount}; }),
       recent: recent,
       bonusGiven: bonusGiven,
       view: viewOf(data)   // 할머니가 보기만 하는 이안이 통장·미션·도감
