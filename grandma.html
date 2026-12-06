@@ -113,7 +113,12 @@
 
   function render() {
     const ms = state.missions || [], recent = state.recent || [];
+    const owedList = state.owedList || [];
     $('main').innerHTML = `
+      ${owedList.length ? `<section class="card p-5 mb-5 border-2 border-pink-200"><h2 class="text-2xl font-black mb-1">💳 아직 보내지 않은 돈</h2>
+        <p class="text-4xl font-black text-pink-600 my-2">${fmt(state.owed)}원</p>
+        <p class="text-lg text-stone-500 mb-2">이체해 주시면 엄마·아빠가 확인하고 이안이 통장에 넣어요</p>
+        ${owedList.map(t => `<div class="flex justify-between text-lg py-1.5"><span class="min-w-0 truncate pr-2">${dayK(t.date)} · ${esc(t.memo)}</span><b class="shrink-0">${fmt(t.amount)}원</b></div>`).join('')}</section>` : ''}
       ${ms.length ? `<section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-1">🎯 할머니 미션</h2>
         <p class="text-lg text-stone-500 mb-3">이안이가 해냈으면 눌러 주세요</p>
         <div class="space-y-3">${ms.map(m => `<div class="rounded-2xl bg-orange-50 border-2 border-orange-200 p-4">
@@ -130,7 +135,7 @@
         ${bigBtn('free-go', '용돈 보내기', 'bg-rose-500 text-white')}
       </section>
       ${recent.length ? `<section class="card p-5 mb-5"><h2 class="text-xl font-black mb-2">최근에 주신 용돈</h2>
-        ${recent.map(t => `<div class="flex justify-between text-lg py-2 border-b border-stone-100 last:border-0"><span class="min-w-0 truncate pr-2">${dayK(t.date)} · ${esc(t.memo)}</span><b class="shrink-0">${fmt(t.amount)}원</b></div>`).join('')}</section>` : ''}
+        ${recent.map(t => `<div class="flex justify-between text-lg py-2 border-b border-stone-100 last:border-0"><span class="min-w-0 truncate pr-2">${dayK(t.date)} · ${esc(t.memo)}</span><b class="shrink-0">${fmt(t.amount)}원${t.pending ? ' <span class="text-base text-pink-500">입금 전</span>' : ''}</b></div>`).join('')}</section>` : ''}
       ${viewHTML(state.view)}`;
     if ($('more')) $('more').onclick = () => { showAll = !showAll; render(); };
     let picked = 0;
@@ -163,7 +168,7 @@
         ${v.gifts.length ? `<p class="text-lg text-stone-600 mb-3">🎁 상품권 ${v.gifts.map(g => `${esc(g.brand)} ${fmt(g.face)}원권 ${g.qty}장`).join(', ')}</p>` : ''}
         ${led.length ? led.map(t => `<div class="flex justify-between gap-2 text-lg py-2.5 border-b border-stone-100 last:border-0">
           <span class="min-w-0"><span class="block truncate">${esc(t.memo || t.category)}</span><span class="block text-base text-stone-400">${dayK(t.date)} · ${esc(t.category)}</span></span>
-          <b class="shrink-0 ${t.type === 'IN' ? 'text-blue-700' : 'text-stone-800'}">${t.type === 'IN' ? '+' : '-'}${fmt(t.amount)}원</b></div>`).join('') : '<p class="text-lg text-stone-400">아직 기록이 없어요</p>'}
+          <b class="shrink-0 ${t.pending ? 'text-pink-400' : t.type === 'IN' ? 'text-blue-700' : 'text-stone-800'}">${t.type === 'IN' ? '+' : '-'}${fmt(t.amount)}원${t.pending ? '<span class="block text-base text-right">입금 전</span>' : ''}</b></div>`).join('') : '<p class="text-lg text-stone-400">아직 기록이 없어요</p>'}
         ${v.ledger.length > 8 ? `<button id="more" class="w-full mt-3 py-3 rounded-2xl bg-stone-100 text-lg font-bold">${showAll ? '접기' : '더 보기'}</button>` : ''}
       </section>
       ${v.missions.length ? `<section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-3">🎯 이안이 미션</h2>
@@ -200,7 +205,7 @@
     const p = $('party'), colors = ['#F59E0B', '#10B981', '#3B82F6', '#EF4444', '#8B5CF6', '#EC4899'];
     p.innerHTML = Array.from({length: 40}, (_, i) => `<div class="confetti" style="left:${Math.random() * 100}%;background:${colors[i % 6]};animation-delay:${Math.random() * .8}s"></div>`).join('') +
       `<div class="pop relative bg-white rounded-3xl p-8 text-center w-full max-w-xs"><div class="text-6xl mb-2">🎉</div>
-        <p class="text-2xl font-black mb-2">${fmt(amount)}원을 줬어요!</p>${bonus ? `<p class="text-xl font-black text-orange-600 mb-2">🔥 연속 보너스 ${fmt(bonus)}원도 같이 갔어요!</p>` : ''}<p class="text-xl text-stone-600 mb-6">이안이가 앱을 열면 바로 보여요.<br>정말 좋아할 거예요.</p>
+        <p class="text-2xl font-black mb-2">${fmt(amount)}원을 줬어요!</p>${bonus ? `<p class="text-xl font-black text-orange-600 mb-2">🔥 연속 보너스 ${fmt(bonus)}원도 같이 갔어요!</p>` : ''}<p class="text-xl text-stone-600 mb-6">이안이가 앱을 열면 바로 보여요.<br>이체해 주시면 이안이 통장에 들어가요.</p>
         ${bigBtn('party-ok', '좋아요', 'bg-orange-500 text-white')}</div>`;
     p.classList.remove('hidden');
     $('party-ok').onclick = () => p.classList.add('hidden');
