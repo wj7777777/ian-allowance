@@ -81,11 +81,28 @@ function doPost(e) {
     return out({
       ok: true,
       missions: missions.map(function (m) { return {id: m.id, title: m.title, reward: m.reward}; }),
-      recent: recent
+      recent: recent,
+      view: viewOf(data)   // 할머니가 보기만 하는 이안이 통장·미션·도감
     });
   } finally {
     lock.releaseLock();
   }
+}
+
+// 할머니께 보여 드릴 읽기 전용 요약 (고칠 수 없음)
+function viewOf(data) {
+  const live = (data.transactions || []).filter(function (t) { return !t.deleted; });
+  let tin = 0, tout = 0;
+  live.forEach(function (t) { if (t.type === 'IN') tin += Number(t.amount) || 0; else tout += Number(t.amount) || 0; });
+  const ledger = live.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.id < b.id ? 1 : -1); })
+    .slice(0, 30).map(function (t) { return {date: t.date, type: t.type, amount: t.amount, category: t.category, memo: t.memo || ''}; });
+  const missions = (data.missions || []).filter(function (m) { return !m.deleted; })
+    .map(function (m) { return {title: m.title, reward: m.reward, repeat: m.repeat}; });
+  const fx = (data.fx || []).filter(function (i) { return !i.deleted && i.qty > 0; })
+    .map(function (i) { return {code: i.code, kind: i.kind, denom: i.denom, qty: i.qty, story: i.story || ''}; });
+  const gifts = (data.gifts || []).filter(function (g) { return !g.deleted && g.qty > 0; })
+    .map(function (g) { return {brand: g.brand, face: g.face, qty: g.qty}; });
+  return {balance: tin - tout, totalIn: tin, totalOut: tout, ledger: ledger, missions: missions, fx: fx, gifts: gifts};
 }
 
 function out(o) {

@@ -39,7 +39,11 @@
   const id = (location.hash || '').replace('#', '');
   const URL_ = /^[A-Za-z0-9_-]{20,}$/.test(id) ? `https://script.google.com/macros/s/${id}/exec` : '';
   let pw = ''; try { pw = localStorage.getItem(PW_KEY) || ''; } catch (e) {}
-  let state = {missions: [], recent: []}, busy = false;
+  let state = {missions: [], recent: []}, busy = false, showAll = false;
+  // 외화 이름 (앱의 25개국 도감과 같은 목록)
+  const FXN = {EUR:['🇪🇺','유로','€'],USD:['🇺🇸','미국 달러','$'],HKD:['🇭🇰','홍콩 달러','HK$'],CNY:['🇨🇳','중국 위안','¥'],MNT:['🇲🇳','몽골 투그릭','₮'],JPY:['🇯🇵','일본 엔','¥'],SGD:['🇸🇬','싱가포르 달러','S$'],CAD:['🇨🇦','캐나다 달러','C$'],AUD:['🇦🇺','호주 달러','A$'],NZD:['🇳🇿','뉴질랜드 달러','NZ$'],BRL:['🇧🇷','브라질 헤알','R$'],ARS:['🇦🇷','아르헨티나 페소','$'],EGP:['🇪🇬','이집트 파운드','E£'],ZAR:['🇿🇦','남아공 랜드','R'],GBP:['🇬🇧','영국 파운드','£'],CHF:['🇨🇭','스위스 프랑','CHF'],TRY:['🇹🇷','튀르키예 리라','₺'],AED:['🇦🇪','UAE 디르함','AED'],TWD:['🇹🇼','대만 달러','NT$'],THB:['🇹🇭','태국 바트','฿'],VND:['🇻🇳','베트남 동','₫'],IDR:['🇮🇩','인도네시아 루피아','Rp'],PHP:['🇵🇭','필리핀 페소','₱'],MYR:['🇲🇾','말레이시아 링깃','RM'],INR:['🇮🇳','인도 루피','₹']};
+  const REPEAT = {once: '한 번', daily: '매일', weekly: '매주'};
+  const dayK = d => `${Number(String(d).slice(5, 7))}월 ${Number(String(d).slice(8, 10))}일`;
 
   async function call(body) {
     const r = await fetch(URL_, {method: 'POST', body: JSON.stringify({...body, pw})});
@@ -90,8 +94,10 @@
         <input id="free-memo" type="text" maxlength="60" placeholder="이안이에게 한마디 (안 써도 돼요)" class="w-full text-xl p-4 rounded-2xl border-2 border-stone-300 mb-4">
         ${bigBtn('free-go', '용돈 보내기', 'bg-rose-500 text-white')}
       </section>
-      ${recent.length ? `<section class="card p-5"><h2 class="text-xl font-black mb-2">최근에 주신 용돈</h2>
-        ${recent.map(t => `<div class="flex justify-between text-lg py-2 border-b border-stone-100 last:border-0"><span class="min-w-0 truncate pr-2">${Number(String(t.date).slice(5, 7))}월 ${Number(String(t.date).slice(8, 10))}일 · ${esc(t.memo)}</span><b class="shrink-0">${fmt(t.amount)}원</b></div>`).join('')}</section>` : ''}`;
+      ${recent.length ? `<section class="card p-5 mb-5"><h2 class="text-xl font-black mb-2">최근에 주신 용돈</h2>
+        ${recent.map(t => `<div class="flex justify-between text-lg py-2 border-b border-stone-100 last:border-0"><span class="min-w-0 truncate pr-2">${dayK(t.date)} · ${esc(t.memo)}</span><b class="shrink-0">${fmt(t.amount)}원</b></div>`).join('')}</section>` : ''}
+      ${viewHTML(state.view)}`;
+    if ($('more')) $('more').onclick = () => { showAll = !showAll; render(); };
     let picked = 0;
     const paint = () => document.querySelectorAll('[data-amt]').forEach(b => b.className = `press py-4 rounded-2xl text-xl font-black border-2 ${Number(b.dataset.amt) === picked && !$('free-amt').value ? 'bg-rose-50 border-rose-400 text-rose-700' : 'bg-stone-100 border-transparent'}`);
     $('free-amt').oninput = paint;
@@ -105,6 +111,32 @@
         confirmGive('용돈', amt, {amount: amt, memo: $('free-memo').value.trim()});
       }
     };
+  }
+
+  // 보기 전용: 이안이 통장, 미션, 세계 돈 도감
+  function viewHTML(v) {
+    if (!v) return '';
+    const led = showAll ? v.ledger : v.ledger.slice(0, 8);
+    const groups = {};
+    v.fx.forEach(i => (groups[i.code] ||= []).push(i));
+    return `<div class="text-center text-lg text-stone-500 font-bold my-6">── 이안이가 어떻게 쓰는지 볼 수 있어요 ──</div>
+      <section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-1">💰 이안이 통장</h2>
+        <p class="text-lg text-stone-500">엄마가 맡아 둔 이안이 돈</p>
+        <p class="text-4xl font-black my-2">${fmt(v.balance)}원</p>
+        <p class="text-lg text-stone-500 mb-3">지금까지 받은 돈 <b class="text-blue-700">${fmt(v.totalIn)}원</b> · 쓴 돈 <b class="text-stone-800">${fmt(v.totalOut)}원</b></p>
+        ${v.gifts.length ? `<p class="text-lg text-stone-600 mb-3">🎁 상품권 ${v.gifts.map(g => `${esc(g.brand)} ${fmt(g.face)}원권 ${g.qty}장`).join(', ')}</p>` : ''}
+        ${led.length ? led.map(t => `<div class="flex justify-between gap-2 text-lg py-2.5 border-b border-stone-100 last:border-0">
+          <span class="min-w-0"><span class="block truncate">${esc(t.memo || t.category)}</span><span class="block text-base text-stone-400">${dayK(t.date)} · ${esc(t.category)}</span></span>
+          <b class="shrink-0 ${t.type === 'IN' ? 'text-blue-700' : 'text-stone-800'}">${t.type === 'IN' ? '+' : '-'}${fmt(t.amount)}원</b></div>`).join('') : '<p class="text-lg text-stone-400">아직 기록이 없어요</p>'}
+        ${v.ledger.length > 8 ? `<button id="more" class="w-full mt-3 py-3 rounded-2xl bg-stone-100 text-lg font-bold">${showAll ? '접기' : '더 보기'}</button>` : ''}
+      </section>
+      ${v.missions.length ? `<section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-3">🎯 이안이 미션</h2>
+        ${v.missions.map(m => `<div class="flex justify-between text-lg py-2.5 border-b border-stone-100 last:border-0"><span class="min-w-0 pr-2">${esc(m.title)} <span class="text-stone-400 text-base">${REPEAT[m.repeat] || ''}</span></span><b class="shrink-0 text-blue-700">+${fmt(m.reward)}원</b></div>`).join('')}</section>` : ''}
+      ${v.fx.length ? `<section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-1">🌍 세계 돈 모으기</h2>
+        <p class="text-lg text-stone-500 mb-3">25개 나라 중 ${Object.keys(groups).length}개 나라 돈을 모았어요</p>
+        ${Object.entries(groups).map(([code, list]) => { const n = FXN[code] || ['🏳️', code, '']; return `<div class="py-2.5 border-b border-stone-100 last:border-0">
+          <div class="text-xl font-black">${n[0]} ${esc(n[1])}</div>
+          ${list.map(i => `<div class="text-lg text-stone-600">${i.denom < 1 ? Math.round(i.denom * 100) + '센트' : fmt(i.denom) + ' ' + esc(n[2])} ${i.kind === 'NOTE' ? '지폐' : '동전'} ${i.qty}${i.kind === 'NOTE' ? '장' : '개'}${i.story ? ` · ${esc(i.story)}` : ''}</div>`).join('')}</div>`; }).join('')}</section>` : ''}`;
   }
 
   function alertBox(text) {
