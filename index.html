@@ -56,6 +56,7 @@
           <div><div class="text-[13px] font-semibold text-gray-400">지금까지 받은 돈</div><div id="tot-in" class="text-lg font-extrabold text-blue-600"></div></div>
           <div><div class="text-[13px] font-semibold text-gray-400">지금까지 쓴 돈</div><div id="tot-out" class="text-lg font-extrabold text-gray-700"></div></div>
         </div>
+        <div id="owed" class="hidden mt-4 rounded-2xl bg-pink-50 border border-pink-200 p-3"></div>
       </section>
       <div id="mission-box"></div>
       <div id="gift-box"></div>
@@ -342,7 +343,7 @@
 
   // ---------- 원화 장부 ----------
   function ledger() {
-    const active = S.transactions.filter(t => !t.deleted).slice().sort((a,b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id < b.id ? -1 : 1));
+    const active = S.transactions.filter(t => !t.deleted && !t.pending).slice().sort((a,b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id < b.id ? -1 : 1));
     let bal = 0, tin = 0, tout = 0; const after = {};
     active.forEach(t => { if (t.type === 'IN') { bal += t.amount; tin += t.amount; } else { bal -= t.amount; tout += t.amount; } after[t.id] = bal; });
     return {bal, tin, tout, after};
@@ -354,6 +355,12 @@
     $('tot-in').textContent = `+${fmt(L.tin)}원`;
     $('tot-out').textContent = `-${fmt(L.tout)}원`;
     $('tx-count').textContent = `${S.transactions.filter(t => !t.deleted).length}건`;
+    // 할머니가 누르셨지만 아직 입금 전인 돈: 잔액에 안 넣고 따로 표시
+    const owed = S.transactions.filter(t => t.pending && !t.deleted), owedSum = owed.reduce((x, t) => x + t.amount, 0);
+    $('owed').classList.toggle('hidden', !owed.length);
+    $('owed').innerHTML = owed.length ? `<div class="flex justify-between items-center gap-2"><div><div class="text-[15px] font-bold text-pink-700">👵 할머니가 주실 돈 ${fmt(owedSum)}원</div>
+      <div class="text-[13px] text-pink-600">${parent ? '입금되면 "입금 확인"을 눌러 주세요' : '엄마가 받으면 내 돈에 들어와요'}</div></div>
+      ${parent ? '<button data-recvall="1" class="px-3 py-2 rounded-xl bg-pink-600 text-white text-sm font-bold shrink-0">모두 받음</button>' : ''}</div>` : '';
 
     renderMissions();
     renderGifts();
@@ -380,7 +387,7 @@
     const months = {};
     sorted.forEach(t => (months[t.date.slice(0,7)] ||= []).push(t));
     $('tx-list').innerHTML = Object.entries(months).map(([ym, list]) => {
-      const live = list.filter(t => !t.deleted);
+      const live = list.filter(t => !t.deleted && !t.pending);
       const mi = live.filter(t => t.type === 'IN').reduce((s,t) => s + t.amount, 0);
       const mo = live.filter(t => t.type === 'OUT').reduce((s,t) => s + t.amount, 0);
       const [y, m] = ym.split('-');
@@ -396,14 +403,14 @@
                 <div class="text-[15px] font-bold ${del ? 'line-through' : ''}">${esc(t.category)}</div>
                 <div class="text-[13px] text-gray-500 truncate">${dayLabel(t.date)}${t.memo ? ' · ' + esc(t.memo) : ''}</div>
                 ${del ? `<div class="text-[13px] text-red-500 font-semibold">취소한 기록 · ${esc(t.deleted.reason)}</div>` : ''}
-                ${t.by === 'grandma' ? `<div class="text-[13px] text-pink-600 font-semibold">👵 할머니가 보낸 용돈</div>` : ''}
+                ${t.by === 'grandma' ? `<div class="text-[13px] text-pink-600 font-semibold">👵 할머니가 보낸 용돈${t.pending && !del ? ' · ⏳ 입금 전' : t.receivedAt ? ` · ${dayLabel(t.receivedAt)} 입금 확인` : ''}</div>` : ''}
                 ${t.by === 'kid' ? `<div class="text-[13px] text-violet-600 font-semibold">✏️ 이안이가 적은 기록</div>` : ''}
                 ${t.edited && !del ? `<div class="text-[13px] text-amber-600 font-semibold">고친 기록 · ${esc(t.edited.note)}</div>` : ''}
               </div>
             </div>
             <div class="text-right shrink-0 pl-2">
-              <div class="text-[15px] font-extrabold ${del ? 'line-through text-gray-400' : isIn ? 'text-blue-600' : 'text-gray-900'}">${isIn ? '+' : '-'}${fmt(t.amount)}원</div>
-              ${del ? '' : `<div class="text-[13px] text-gray-400">남은 돈 ${fmt(ledgerCache.after[t.id])}원</div>`}
+              <div class="text-[15px] font-extrabold ${del ? 'line-through text-gray-400' : t.pending ? 'text-pink-400' : isIn ? 'text-blue-600' : 'text-gray-900'}">${isIn ? '+' : '-'}${fmt(t.amount)}원</div>
+              ${del ? '' : t.pending ? (parent ? `<button data-recv="${t.id}" class="mt-1 px-2.5 py-1 rounded-lg bg-pink-600 text-white text-[13px] font-bold">입금 확인</button>` : '<div class="text-[13px] text-pink-400">입금 전</div>') : `<div class="text-[13px] text-gray-400">남은 돈 ${fmt(ledgerCache.after[t.id])}원</div>`}
             </div></div>`;
         }).join('')}</div>`;
     }).join('');
@@ -574,6 +581,16 @@
     };
     paint();
   }
+  // 할머니 돈 입금 확인 → 그때 잔액에 들어감 (id 없으면 모두)
+  function receiveGrandma(id) {
+    const list = S.transactions.filter(t => t.pending && !t.deleted && (!id || t.id === id));
+    if (!list.length) return;
+    const sum = list.reduce((x, t) => x + t.amount, 0);
+    ask('입금을 확인했나요?', `할머니께 ${fmt(sum)}원을 받았으면 이안이 돈에 넣어요.`, '받았어요', () => {
+      list.forEach(t => { t.pending = false; t.receivedAt = today(); t.updatedAt = now(); });
+      save(); toast(`${fmt(sum)}원이 이안이 돈에 들어갔어요`);
+    });
+  }
   // 할머니가 보낸 새 용돈이 있으면 축하 화면
   function checkGrandma() {
     const gs = S.transactions.filter(t => t.by === 'grandma' && !t.deleted), at = t => t.at || t.updatedAt || 0;
@@ -586,9 +603,10 @@
     p.innerHTML = Array.from({length: 40}, (_, i) => `<div class="confetti" style="left:${Math.random()*100}%;background:${colors[i % 6]};animation-delay:${Math.random()*0.8}s"></div>`).join('') +
       `<div class="pop relative bg-white rounded-3xl p-7 text-center w-full max-w-xs">
         <div class="text-6xl mb-2">👵💌</div>
-        <div class="text-2xl font-black mb-1">할머니가 용돈을 보내 주셨어요!</div>
+        <div class="text-2xl font-black mb-1">할머니가 용돈을 주신대요!</div>
         <div class="text-3xl font-black text-blue-600 my-2">+${fmt(sum)}원</div>
         ${fresh.map(t => `<div class="text-[15px] text-gray-600">${esc(t.memo)}</div>`).join('')}
+        ${fresh.some(t => t.pending) ? '<div class="text-[13px] text-pink-600 mt-2">엄마가 받으면 내 돈에 들어와요</div>' : ''}
         <button id="party-ok" class="w-full mt-4 py-3.5 rounded-xl bg-slate-900 text-white font-bold text-lg">할머니 고맙습니다!</button></div>`;
     p.classList.remove('hidden');
     $('party-ok').onclick = () => p.classList.add('hidden');
@@ -1362,7 +1380,8 @@
   $('tab-fx').onclick = () => { mode = 'FX'; render(); };
   $('fab-btn').onclick = () => mode === 'FX' ? pickCountrySheet() : txSheet();
   document.getElementById('app').addEventListener('click', e => {
-    const b = e.target.closest('[data-edit],[data-approve],[data-decline],[data-country],[data-qty],[data-ask],[data-gift-add],[data-gq],[data-madd],[data-medit],[data-mclaim],[data-mapprove],[data-mreject],[data-gmadd],[data-gmedit]'); if (!b) return;
+    const b = e.target.closest('[data-edit],[data-approve],[data-decline],[data-country],[data-qty],[data-ask],[data-gift-add],[data-gq],[data-madd],[data-medit],[data-mclaim],[data-mapprove],[data-mreject],[data-gmadd],[data-gmedit],[data-recv],[data-recvall]'); if (!b) return;
+    if ((b.dataset.recv || b.dataset.recvall) && parent) { receiveGrandma(b.dataset.recv); return; }
     if (b.dataset.gmadd && parent) gmissionSheet();
     else if (b.dataset.gmedit && parent) gmissionSheet(b.dataset.gmedit);
     else if (b.dataset.madd && parent) missionSheet();
