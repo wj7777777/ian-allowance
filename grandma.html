@@ -51,11 +51,17 @@
   const standalone = matchMedia('(display-mode: standalone)').matches;
   let installEvt = null;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('grandma-sw.js', {scope: './grandma.html'}).catch(() => {});
-  if (!standalone) $('install').classList.remove('hidden');
+  // 이미 설치했으면 브라우저로 열어도 버튼을 숨김 (설치 기록 + 크롬의 설치 앱 확인)
+  const INST_KEY = 'ian_grandma_installed';
+  const markInstalled = () => { try { localStorage.setItem(INST_KEY, '1'); } catch (e) {} $('install').classList.add('hidden'); };
+  let installed = false; try { installed = localStorage.getItem(INST_KEY) === '1'; } catch (e) {}
+  if (!standalone && !installed) $('install').classList.remove('hidden');
+  if (standalone) markInstalled();
+  if (navigator.getInstalledRelatedApps) navigator.getInstalledRelatedApps().then(a => { if (a && a.length) markInstalled(); }).catch(() => {});
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
-  addEventListener('appinstalled', () => $('install').classList.add('hidden'));
+  addEventListener('appinstalled', markInstalled);
   $('install').onclick = async () => {
-    if (installEvt) { installEvt.prompt(); const c = await installEvt.userChoice.catch(() => null); installEvt = null; if (c && c.outcome === 'accepted') $('install').classList.add('hidden'); return; }
+    if (installEvt) { installEvt.prompt(); const c = await installEvt.userChoice.catch(() => null); installEvt = null; if (c && c.outcome === 'accepted') markInstalled(); return; }
     $('dlg').innerHTML = `<p class="text-2xl font-black mb-4">홈 화면에 추가하기</p>
       <div class="text-left text-xl space-y-3 mb-6"><p>① 오른쪽 위 <b>⋮</b> (점 세 개)를 눌러요</p><p>② <b>"홈 화면에 추가"</b> 또는 <b>"앱 설치"</b>를 눌러요</p><p>③ <b>"추가"</b>를 누르면 끝!</p></div>
       <button id="dlg-ok" class="press w-full py-5 rounded-2xl text-xl font-black bg-stone-800 text-white">알겠어요</button>`;
