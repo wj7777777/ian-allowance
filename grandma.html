@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>이안이에게 용돈 주기</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css" />
+  <style>
+    body { font-family: 'Pretendard', -apple-system, system-ui, sans-serif; background: #FFF7ED; color: #1C1917; -webkit-tap-highlight-color: transparent; }
+    .card { background: #fff; border-radius: 24px; box-shadow: 0 2px 14px rgba(120, 53, 15, .08); }
+    .press:active { transform: scale(.97); transition: transform .1s; }
+    @keyframes fall { 0% { transform: translateY(-10vh) rotate(0) } 100% { transform: translateY(110vh) rotate(540deg) } }
+    .confetti { position: absolute; top: 0; width: 12px; height: 16px; border-radius: 3px; animation: fall 2.6s linear forwards }
+    @keyframes pop { 0% { transform: scale(.6); opacity: 0 } 60% { transform: scale(1.06); opacity: 1 } 100% { transform: scale(1) } }
+    .pop { animation: pop .45s ease-out }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
+  </style>
+</head>
+<body class="min-h-screen pb-10">
+  <div class="max-w-md mx-auto px-5 pt-6">
+    <header class="text-center mb-5">
+      <div class="text-5xl mb-1">👵💌</div>
+      <h1 class="text-3xl font-black">이안이에게 용돈 주기</h1>
+    </header>
+    <div id="main"></div>
+  </div>
+  <div id="dlg-wrap" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-6">
+    <div id="dlg" class="bg-white w-full max-w-sm rounded-3xl p-7 text-center"></div>
+  </div>
+  <div id="party" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-6 overflow-hidden"></div>
+
+  <script>
+{
+  const $ = id => document.getElementById(id);
+  const fmt = n => Number(n).toLocaleString('ko-KR');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const PW_KEY = 'ian_grandma_pw';
+  const id = (location.hash || '').replace('#', '');
+  const URL_ = /^[A-Za-z0-9_-]{20,}$/.test(id) ? `https://script.google.com/macros/s/${id}/exec` : '';
+  let pw = ''; try { pw = localStorage.getItem(PW_KEY) || ''; } catch (e) {}
+  let state = {missions: [], recent: []}, busy = false;
+
+  async function call(body) {
+    const r = await fetch(URL_, {method: 'POST', body: JSON.stringify({...body, pw})});
+    return r.json();
+  }
+  const bigBtn = (id, label, cls, attr = '') => `<button id="${id}" ${attr} class="press w-full py-5 rounded-2xl text-xl font-black ${cls}">${label}</button>`;
+
+  function showPw(msg) {
+    $('main').innerHTML = `<section class="card p-6">
+      <p class="text-xl font-bold mb-2">할머니 암호를 넣어 주세요</p>
+      <p class="text-lg text-stone-500 mb-4">처음 한 번만 넣으면 돼요.</p>
+      ${msg ? `<p class="text-lg font-bold text-red-600 mb-3">${esc(msg)}</p>` : ''}
+      <input id="pw" type="password" inputmode="text" autocomplete="current-password" class="w-full text-2xl p-4 rounded-2xl border-2 border-stone-300 mb-4" placeholder="암호">
+      ${bigBtn('pw-ok', '들어가기', 'bg-orange-500 text-white')}
+    </section>`;
+    $('pw-ok').onclick = () => { pw = $('pw').value.trim(); if (!pw) return; load(); };
+  }
+  function showMsg(title, text, retry) {
+    $('main').innerHTML = `<section class="card p-6 text-center"><p class="text-2xl font-black mb-2">${esc(title)}</p><p class="text-lg text-stone-600 mb-4">${esc(text)}</p>${retry ? bigBtn('retry', '다시 해 보기', 'bg-stone-800 text-white') : ''}</section>`;
+    if (retry) $('retry').onclick = load;
+  }
+
+  async function load() {
+    if (!URL_) return showMsg('주소가 맞지 않아요', '엄마·아빠가 보내 준 주소로 다시 들어와 주세요.');
+    if (!pw) return showPw();
+    $('main').innerHTML = `<p class="text-center text-xl text-stone-500 py-10">불러오는 중…</p>`;
+    try {
+      const r = await call({action: 'list'});
+      if (r.error === 'pw') { pw = ''; try { localStorage.removeItem(PW_KEY); } catch (e) {} return showPw('암호가 맞지 않아요'); }
+      if (r.error === 'locked') return showMsg('잠시 잠겼어요', '암호를 여러 번 틀려서 1시간 동안 잠겼어요. 나중에 다시 해 주세요.', true);
+      if (!r.ok) return showMsg('잠깐 문제가 생겼어요', '조금 뒤에 다시 해 주세요.', true);
+      try { localStorage.setItem(PW_KEY, pw); } catch (e) {}
+      state = r; render();
+    } catch (e) { showMsg('인터넷 연결을 확인해 주세요', '와이파이나 데이터가 켜져 있는지 봐 주세요.', true); }
+  }
+
+  function render() {
+    const ms = state.missions || [], recent = state.recent || [];
+    $('main').innerHTML = `
+      ${ms.length ? `<section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-1">🎯 할머니 미션</h2>
+        <p class="text-lg text-stone-500 mb-3">이안이가 해냈으면 눌러 주세요</p>
+        <div class="space-y-3">${ms.map(m => `<div class="rounded-2xl bg-orange-50 border-2 border-orange-200 p-4">
+          <div class="text-xl font-black mb-3">${esc(m.title)}</div>
+          <button data-mid="${esc(m.id)}" class="press w-full py-4 rounded-2xl bg-orange-500 text-white text-xl font-black">${fmt(m.reward)}원 주기</button></div>`).join('')}</div></section>` : ''}
+      <section class="card p-5 mb-5"><h2 class="text-2xl font-black mb-3">💌 그냥 용돈 주기</h2>
+        <div class="grid grid-cols-2 gap-3 mb-3">${[5000, 10000, 30000, 50000].map(v => `<button data-amt="${v}" class="press py-4 rounded-2xl bg-stone-100 text-xl font-black border-2 border-transparent">${fmt(v)}원</button>`).join('')}</div>
+        <input id="free-amt" type="number" inputmode="numeric" placeholder="다른 금액 (숫자만)" class="w-full text-xl p-4 rounded-2xl border-2 border-stone-300 mb-3">
+        <input id="free-memo" type="text" maxlength="60" placeholder="이안이에게 한마디 (안 써도 돼요)" class="w-full text-xl p-4 rounded-2xl border-2 border-stone-300 mb-4">
+        ${bigBtn('free-go', '용돈 보내기', 'bg-rose-500 text-white')}
+      </section>
+      ${recent.length ? `<section class="card p-5"><h2 class="text-xl font-black mb-2">최근에 주신 용돈</h2>
+        ${recent.map(t => `<div class="flex justify-between text-lg py-2 border-b border-stone-100 last:border-0"><span class="min-w-0 truncate pr-2">${Number(String(t.date).slice(5, 7))}월 ${Number(String(t.date).slice(8, 10))}일 · ${esc(t.memo)}</span><b class="shrink-0">${fmt(t.amount)}원</b></div>`).join('')}</section>` : ''}`;
+    let picked = 0;
+    const paint = () => document.querySelectorAll('[data-amt]').forEach(b => b.className = `press py-4 rounded-2xl text-xl font-black border-2 ${Number(b.dataset.amt) === picked && !$('free-amt').value ? 'bg-rose-50 border-rose-400 text-rose-700' : 'bg-stone-100 border-transparent'}`);
+    $('free-amt').oninput = paint;
+    $('main').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.amt) { picked = Number(b.dataset.amt); $('free-amt').value = ''; paint(); }
+      if (b.dataset.mid) { const m = ms.find(x => x.id === b.dataset.mid); confirmGive(`"${m.title}"`, m.reward, {missionId: m.id}); }
+      if (b.id === 'free-go') {
+        const amt = parseInt($('free-amt').value, 10) || picked;
+        if (!(amt > 0)) { alertBox('얼마를 줄지 골라 주세요'); return; }
+        confirmGive('용돈', amt, {amount: amt, memo: $('free-memo').value.trim()});
+      }
+    };
+  }
+
+  function alertBox(text) {
+    $('dlg').innerHTML = `<p class="text-xl font-bold mb-5">${esc(text)}</p>${bigBtn('dlg-ok', '알겠어요', 'bg-stone-800 text-white')}`;
+    $('dlg-wrap').classList.remove('hidden');
+    $('dlg-ok').onclick = () => $('dlg-wrap').classList.add('hidden');
+  }
+  function confirmGive(what, amount, body) {
+    $('dlg').innerHTML = `<p class="text-2xl font-black mb-2">${fmt(amount)}원</p><p class="text-xl mb-6">이안이에게 ${esc(what)} 용돈을 줄까요?</p>
+      <div class="grid grid-cols-2 gap-3"><button id="dlg-no" class="py-5 rounded-2xl bg-stone-100 text-xl font-black">아니요</button><button id="dlg-yes" class="press py-5 rounded-2xl bg-orange-500 text-white text-xl font-black">네, 줄게요</button></div>`;
+    $('dlg-wrap').classList.remove('hidden');
+    $('dlg-no').onclick = () => $('dlg-wrap').classList.add('hidden');
+    $('dlg-yes').onclick = async () => {
+      if (busy) return; busy = true; $('dlg-yes').textContent = '보내는 중…';
+      try {
+        const r = await call({action: 'give', ...body});
+        $('dlg-wrap').classList.add('hidden');
+        if (!r.ok) { alertBox(r.error === 'pw' ? '암호가 바뀌었어요. 다시 들어와 주세요' : '보내지 못했어요. 조금 뒤에 다시 해 주세요'); if (r.error === 'pw') { pw = ''; load(); } }
+        else { state = r; render(); party(amount); }
+      } catch (e) { $('dlg-wrap').classList.add('hidden'); alertBox('인터넷 연결을 확인해 주세요'); }
+      busy = false;
+    };
+  }
+  function party(amount) {
+    const p = $('party'), colors = ['#F59E0B', '#10B981', '#3B82F6', '#EF4444', '#8B5CF6', '#EC4899'];
+    p.innerHTML = Array.from({length: 40}, (_, i) => `<div class="confetti" style="left:${Math.random() * 100}%;background:${colors[i % 6]};animation-delay:${Math.random() * .8}s"></div>`).join('') +
+      `<div class="pop relative bg-white rounded-3xl p-8 text-center w-full max-w-xs"><div class="text-6xl mb-2">🎉</div>
+        <p class="text-2xl font-black mb-2">${fmt(amount)}원을 줬어요!</p><p class="text-xl text-stone-600 mb-6">이안이가 앱을 열면 바로 보여요.<br>정말 좋아할 거예요.</p>
+        ${bigBtn('party-ok', '좋아요', 'bg-orange-500 text-white')}</div>`;
+    p.classList.remove('hidden');
+    $('party-ok').onclick = () => p.classList.add('hidden');
+  }
+  load();
+}
+  </script>
+</body>
+</html>
