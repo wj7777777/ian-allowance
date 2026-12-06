@@ -3,9 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>이안이 용돈기입장</title>
+  <title>이안이 은행 - 용돈장 & 25개국 세계 화폐 컬렉션</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://unpkg.com/topojson-client@3"></script>
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
   <style>
     body { font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif; background-color: #F2F4F6; color: #191F28; -webkit-tap-highlight-color: transparent; }
@@ -13,89 +15,143 @@
     .btn-press:active { transform: scale(0.97); transition: transform 0.1s; }
     input[type="number"]::-webkit-inner-spin-button,
     input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .country-shape { transition: fill 0.25s ease; cursor: pointer; }
+    .country-shape:hover { opacity: 0.85; }
+    .map-pin { cursor: pointer; }
   </style>
 </head>
-<body class="min-h-screen pb-24">
+<body class="min-h-screen pb-28">
   <div id="app" class="max-w-md mx-auto px-4 pt-4">
     <!-- 상단 헤더 -->
-    <header class="flex items-center justify-between mb-4">
+    <header class="flex items-center justify-between mb-3">
       <div class="flex items-center gap-2">
         <span class="text-xl font-extrabold tracking-tight text-gray-900">이안이 은행</span>
-        <span id="sync-badge" class="text-xs px-2.5 py-1 rounded-full bg-gray-200 text-gray-600 font-medium">로컬 모드</span>
+        <span id="sync-badge" class="text-[11px] px-2.5 py-1 rounded-full bg-gray-200 text-gray-600 font-semibold">로컬 모드</span>
       </div>
       <div class="flex items-center gap-1.5">
         <button id="btn-google-login" onclick="handleGoogleAuth()" class="btn-press text-xs font-semibold px-3 py-1.5 rounded-full bg-blue-600 text-white shadow-sm">
-          Google 드라이브 로그인
+          Drive 로그인
         </button>
         <button id="btn-sync-now" onclick="syncFromDrive()" class="hidden btn-press p-1.5 rounded-full bg-white text-gray-600 border border-gray-200" title="새로고침">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
         </button>
         <button id="btn-parent-mode" onclick="toggleParentMode()" class="btn-press text-xs font-semibold px-3 py-1.5 rounded-full bg-white text-gray-700 border border-gray-200">
-          부모 모드
+          🔒 부모 모드
         </button>
       </div>
     </header>
 
+    <!-- 메인 모드 전환 탭 -->
+    <div class="grid grid-cols-2 gap-1.5 bg-gray-200/80 p-1 rounded-2xl mb-4">
+      <button id="mode-krw" onclick="switchMainMode('KRW')" class="py-2.5 rounded-xl text-sm font-extrabold bg-white text-gray-900 shadow-sm transition-all">
+        🇰🇷 원화 용돈장
+      </button>
+      <button id="mode-fx" onclick="switchMainMode('FX')" class="py-2.5 rounded-xl text-sm font-extrabold text-gray-500 transition-all">
+        🌍 외화 컬렉션
+      </button>
+    </div>
+
     <!-- 부모 전용 도구 바 -->
     <div id="parent-toolbar" class="hidden card p-3 mb-4 border border-blue-100 bg-blue-50/50">
-      <div class="flex items-center justify-between text-xs font-bold text-blue-800 mb-2">
+      <div class="flex items-center justify-between text-xs font-bold text-blue-800">
         <span>관리자 도구 (부모 모드 활성)</span>
         <button onclick="openSettingsModal()" class="underline text-blue-600">설정 / PIN 변경</button>
       </div>
-      <div class="grid grid-cols-2 gap-2">
-        <button onclick="giveInterest(0.05)" class="btn-press py-2 px-3 bg-white rounded-xl text-xs font-bold text-emerald-700 border border-emerald-200 shadow-sm">
-          +5% 엄마은행 이자
-        </button>
-        <button onclick="giveInterest(0.10)" class="btn-press py-2 px-3 bg-white rounded-xl text-xs font-bold text-emerald-700 border border-emerald-200 shadow-sm">
-          +10% 보너스 이자
-        </button>
-      </div>
     </div>
 
-    <!-- 1. 대형 잔액 카드 -->
-    <section class="card p-6 mb-4">
-      <div class="flex justify-between items-start mb-1">
-        <span class="text-sm font-semibold text-gray-500">현재 모은 용돈</span>
-        <span id="last-updated" class="text-xs text-gray-400"></span>
-      </div>
-      <div class="text-4xl font-extrabold tracking-tight text-gray-900 mb-5" id="balance-display">0원</div>
+    <!-- ==================== [1] 원화 용돈장 뷰 ==================== -->
+    <div id="view-krw">
+      <section class="card p-6 mb-4">
+        <div class="flex justify-between items-center mb-1">
+          <span class="text-sm font-semibold text-gray-500">엄마 금고 보관 잔액</span>
+          <span class="text-xs font-semibold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-full">KRW</span>
+        </div>
+        <div class="text-4xl font-extrabold tracking-tight text-gray-900 mb-5" id="balance-display">0원</div>
 
-      <!-- 저축 목표 프로그레스 바 -->
-      <div class="bg-gray-50 rounded-2xl p-4">
-        <div class="flex justify-between items-center text-xs font-bold mb-2">
-          <span class="text-gray-700" id="goal-title-display">목표: 새 체스 세트</span>
-          <span class="text-blue-600" id="goal-percent-display">0%</span>
+        <div class="grid grid-cols-2 gap-3 pt-4 border-t border-gray-100">
+          <div>
+            <div class="text-[11px] font-semibold text-gray-400 mb-0.5">총 받은 용돈</div>
+            <div class="text-base font-extrabold text-blue-600" id="total-in-display">+0원</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-semibold text-gray-400 mb-0.5">총 쓴 용돈</div>
+            <div class="text-base font-extrabold text-gray-700" id="total-out-display">-0원</div>
+          </div>
         </div>
-        <div class="w-full h-3 bg-gray-200 rounded-full overflow-hidden mb-1.5">
-          <div id="goal-progress-bar" class="h-full bg-blue-600 rounded-full transition-all duration-500" style="width: 0%"></div>
-        </div>
-        <div class="flex justify-between text-[11px] text-gray-500 font-medium">
-          <span id="goal-remaining-display">목표까지 0원 남음</span>
-          <span id="goal-target-display">목표액 50,000원</span>
-        </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- 2. 입출금 타임라인 내역 -->
-    <section class="card p-5">
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-base font-bold text-gray-900">용돈 기록</h2>
-        <span class="text-xs font-medium text-gray-400" id="tx-count">총 0건</span>
-      </div>
-      <div id="tx-list" class="space-y-3">
-        <!-- 내역 렌더링 영역 -->
-      </div>
-    </section>
+      <section class="card p-5">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-base font-bold text-gray-900">용돈 입출금 내역</h2>
+          <span class="text-xs font-medium text-gray-400" id="tx-count">총 0건</span>
+        </div>
+        <div id="tx-list" class="space-y-3"></div>
+      </section>
+    </div>
+
+    <!-- ==================== [2] 외화 컬렉션 뷰 ==================== -->
+    <div id="view-fx" class="hidden">
+      <!-- 세계 화폐 도감 달성 요약 배너 -->
+      <section class="card p-5 mb-4 bg-gradient-to-br from-slate-900 to-slate-800 text-white">
+        <div class="flex justify-between items-start mb-2">
+          <div>
+            <div class="text-xs font-semibold text-slate-300 mb-0.5">이안이의 세계 화폐 박물관 (25개국 도감)</div>
+            <div class="text-2xl font-extrabold tracking-tight" id="fx-summary-countries">0 / 25개국 수집</div>
+          </div>
+          <span class="text-2xl">🧭</span>
+        </div>
+
+        <div class="w-full h-2 bg-slate-700 rounded-full overflow-hidden mb-3">
+          <div id="fx-progress-bar" class="h-full bg-emerald-400 rounded-full transition-all duration-500" style="width: 0%"></div>
+        </div>
+
+        <div class="flex gap-4 text-xs text-slate-300 pt-2.5 border-t border-slate-700/80">
+          <div>지폐 <strong class="text-white font-bold" id="fx-summary-notes">0장</strong></div>
+          <div>동전 <strong class="text-white font-bold" id="fx-summary-coins">0개</strong></div>
+          <div>수집 권종 <strong class="text-white font-bold" id="fx-summary-items">0종</strong></div>
+        </div>
+      </section>
+
+      <!-- 50m 고해상도 인터랙티브 세계 지도 카드 -->
+      <section class="card p-4 mb-4">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-xs font-extrabold text-gray-800">🗺️ 세계 화폐 수집 지도</h3>
+          <div class="flex items-center gap-2 text-[11px] font-semibold">
+            <span class="flex items-center gap-1 text-emerald-700"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>보유</span>
+            <span class="flex items-center gap-1 text-gray-400"><span class="w-2.5 h-2.5 rounded-full bg-gray-300 inline-block"></span>미수집</span>
+          </div>
+        </div>
+        <div id="world-map-wrapper" class="relative w-full h-56 bg-sky-50/70 rounded-2xl overflow-hidden border border-sky-100">
+          <div id="map-loading" class="absolute inset-0 flex items-center justify-center text-xs text-gray-400 font-medium">정밀 세계 지도 불러오는 중...</div>
+          <svg id="world-map-svg" class="w-full h-full"></svg>
+          <!-- 줌 컨트롤 -->
+          <div class="absolute top-2.5 right-2.5 flex flex-col gap-1">
+            <button onclick="zoomMap(1.5)" class="w-7 h-7 rounded-lg bg-white/95 shadow text-sm font-bold text-gray-700 border border-gray-200">+</button>
+            <button onclick="zoomMap(0.67)" class="w-7 h-7 rounded-lg bg-white/95 shadow text-sm font-bold text-gray-700 border border-gray-200">−</button>
+            <button onclick="resetMapZoom()" class="px-1.5 py-1 rounded-lg bg-white/95 shadow text-[10px] font-bold text-gray-600 border border-gray-200">초기화</button>
+          </div>
+        </div>
+        <p class="text-[11px] text-gray-400 mt-2 text-center">두 손가락/드래그로 지도를 움직이고, 국기 핀이나 색칠된 나라를 눌러보세요!</p>
+      </section>
+
+      <!-- 통화 필터 칩 (보유 통화 우선 정렬) -->
+      <div id="fx-country-filters" class="flex gap-2 overflow-x-auto no-scrollbar pb-3 mb-1"></div>
+
+      <!-- 큐레이션 카드 리스트 -->
+      <div id="fx-collection-list" class="space-y-3"></div>
+    </div>
   </div>
 
-  <!-- 하단 플로팅 버튼 (부모 모드에서만 표시) -->
-  <div id="fab-container" class="hidden fixed bottom-6 left-0 right-0 max-w-md mx-auto px-4">
-    <button onclick="openTxModal()" class="btn-press w-full py-4 rounded-2xl bg-blue-600 text-white font-bold text-base shadow-lg shadow-blue-600/30">
-      + 용돈 입출금 기록하기
+  <!-- 하단 플로팅 버튼 (원화 탭은 부모 모드 전용, 외화 탭은 이안이 자유 등록 가능) -->
+  <div id="fab-container" class="hidden fixed bottom-6 left-0 right-0 max-w-md mx-auto px-4 z-40">
+    <button id="fab-button" onclick="handleFabClick()" class="btn-press w-full py-4 rounded-2xl bg-blue-600 text-white font-bold text-base shadow-lg">
+      + 기록하기
     </button>
   </div>
 
-  <!-- 입출금 입력 모달 -->
+  <!-- [모달 1] 원화 입출금 입력 모달 -->
   <div id="tx-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center">
     <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6">
       <div class="flex justify-between items-center mb-4">
@@ -126,14 +182,80 @@
 
       <div class="mb-5">
         <label class="block text-xs font-bold text-gray-500 mb-1">메모</label>
-        <input type="text" id="tx-memo" placeholder="예: 할머니 설날 용돈, 문구점 보드게임" class="w-full text-sm p-3 bg-gray-50 rounded-xl border border-gray-200 focus:outline-none focus:border-blue-500" />
+        <input type="text" id="tx-memo" placeholder="예: 할머니 용돈, 문구점 보드게임" class="w-full text-sm p-3 bg-gray-50 rounded-xl border border-gray-200 focus:outline-none focus:border-blue-500" />
       </div>
 
       <button onclick="submitTx()" class="btn-press w-full py-3.5 rounded-xl bg-blue-600 text-white font-bold text-base">저장하기</button>
     </div>
   </div>
 
-  <!-- 설정 모달 -->
+  <!-- [모달 2] 외화 컬렉션 등록 모달 -->
+  <div id="fx-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 max-h-[92vh] overflow-y-auto">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-lg font-bold">내 지폐 · 동전 등록하기</h3>
+        <button onclick="closeModal('fx-modal')" class="text-gray-400 text-xl font-bold px-2">&times;</button>
+      </div>
+
+      <div class="mb-3">
+        <label class="block text-xs font-bold text-gray-500 mb-1">1. 나라 / 통화 선택 (25개국)</label>
+        <select id="fx-currency-select" onchange="onCurrencySelectChange()" class="w-full text-sm font-bold p-3 bg-gray-50 rounded-xl border border-gray-200 focus:outline-none focus:border-slate-800"></select>
+      </div>
+
+      <div class="mb-3">
+        <label class="block text-xs font-bold text-gray-500 mb-1">2. 권종 선택 (선택 시 사진·도안 자동 입력)</label>
+        <select id="fx-denom-select" onchange="onDenomSelectChange()" class="w-full text-sm font-bold p-3 bg-gray-50 rounded-xl border border-gray-200 focus:outline-none focus:border-slate-800"></select>
+      </div>
+
+      <!-- 미리보기 & 직접 사진 촬영/업로드 -->
+      <div class="mb-3 bg-slate-50 rounded-2xl p-3 border border-slate-200">
+        <div class="flex items-center gap-3">
+          <div id="fx-preview-img-box" class="w-24 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
+            <span class="text-2xl" id="fx-preview-fallback">💵</span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="text-xs font-bold text-slate-800 mb-1">화폐 실물 사진</div>
+            <label class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer">
+              <span>📷 직접 사진 찍기 / 앨범</span>
+              <input type="file" accept="image/*" capture="environment" onchange="handleCustomPhotoUpload(event)" class="hidden" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 mb-3">
+        <div>
+          <label class="block text-xs font-bold text-gray-500 mb-1">형태</label>
+          <select id="fx-kind" class="w-full text-xs font-bold p-2.5 bg-gray-50 rounded-xl border border-gray-200">
+            <option value="NOTE">💵 지폐</option>
+            <option value="COIN">🪙 동전</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-gray-500 mb-1">액면가</label>
+          <input type="number" step="any" id="fx-denomination" placeholder="10" class="w-full text-sm font-extrabold p-2.5 bg-gray-50 rounded-xl border border-gray-200" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-gray-500 mb-1">보유 수량</label>
+          <input type="number" id="fx-qty" value="1" min="1" class="w-full text-sm font-extrabold p-2.5 bg-gray-50 rounded-xl border border-gray-200" />
+        </div>
+      </div>
+
+      <div class="mb-3">
+        <label class="block text-xs font-bold text-gray-500 mb-1">도안 · 앞뒷면 특징</label>
+        <input type="text" id="fx-design" placeholder="예: 칭기즈 칸 초상화와 9개의 흰 깃발" class="w-full text-xs p-2.5 bg-gray-50 rounded-xl border border-gray-200" />
+      </div>
+
+      <div class="mb-5">
+        <label class="block text-xs font-bold text-gray-500 mb-1">어디서 모았나요? (여행지/선물)</label>
+        <input type="text" id="fx-story" placeholder="예: 2026년 10월 스페인 로케타스 데 마르 체스대회" class="w-full text-xs p-2.5 bg-gray-50 rounded-xl border border-gray-200" />
+      </div>
+
+      <button onclick="submitFx()" class="btn-press w-full py-3.5 rounded-xl bg-slate-900 text-white font-bold text-base">내 컬렉션에 추가하기</button>
+    </div>
+  </div>
+
+  <!-- [모달 3] 설정 모달 -->
   <div id="settings-modal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
     <div class="bg-white w-full max-w-md rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center mb-4">
@@ -142,14 +264,6 @@
       </div>
 
       <div class="space-y-4">
-        <div>
-          <label class="block text-xs font-bold text-gray-600 mb-1">목표 이름</label>
-          <input type="text" id="set-goal-title" class="w-full text-sm p-2.5 bg-gray-50 rounded-xl border border-gray-200" />
-        </div>
-        <div>
-          <label class="block text-xs font-bold text-gray-600 mb-1">목표 금액 (원)</label>
-          <input type="number" id="set-goal-target" class="w-full text-sm p-2.5 bg-gray-50 rounded-xl border border-gray-200" />
-        </div>
         <div>
           <label class="block text-xs font-bold text-gray-600 mb-1">부모 모드 PIN (4자리)</label>
           <input type="password" maxlength="4" id="set-pin" class="w-full text-sm p-2.5 bg-gray-50 rounded-xl border border-gray-200" />
@@ -168,20 +282,251 @@
     const DEFAULT_CLIENT_ID = '678728258552-2ub0batd3kensfpn2eau5cra7vhc8mvs.apps.googleusercontent.com';
     const DRIVE_FILE_NAME = 'ian_allowance_data.json';
     const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
-    const STORAGE_KEY = 'ian_allowance_state_v1';
+    const STORAGE_KEY = 'ian_allowance_github_v1';
+
+    // 전 대륙 25개국 세계 화폐 도감 (몽골 투그릭 MNT 포함)
+    const CURRENCY_CATALOG = [
+      {
+        code: 'EUR', flag: '🇪🇺', name: '유로', symbol: '€', region: '유럽',
+        isoNumeric: ['250', '276', '380', '724', '528', '056', '040', '620', '300', '246', '372'],
+        coords: [10.0, 48.5], wikiQuery: 'Euro banknotes',
+        items: [
+          { kind: 'NOTE', denom: 5, label: '5 유로 지폐', design: '고전 건축 양식의 아치와 다리 도안, 회색 계열 지폐', wikiQuery: '5 euro banknote' },
+          { kind: 'NOTE', denom: 10, label: '10 유로 지폐', design: '로마네스크 양식의 아치와 다리 도안, 따뜻한 붉은색 계열', wikiQuery: '10 euro banknote' },
+          { kind: 'NOTE', denom: 20, label: '20 유로 지폐', design: '고딕 양식 창문과 다리, 투명 홀로그램 창이 있는 파란색 지폐', wikiQuery: '20 euro banknote' },
+          { kind: 'COIN', denom: 2, label: '2 유로 동전', design: '은색 테두리와 금색 중심의 바이메탈 동전 (나라별 뒷면 도안이 다름)', wikiQuery: '2 euro coin' }
+        ]
+      },
+      {
+        code: 'USD', flag: '🇺🇸', name: '미국 달러', symbol: '$', region: '북아메리카',
+        isoNumeric: ['840'], coords: [-98.5, 39.8], wikiQuery: 'United States one-dollar bill',
+        items: [
+          { kind: 'NOTE', denom: 1, label: '1 달러 지폐', design: '초대 대통령 조지 워싱턴 초상화, 뒷면 피라미드와 독수리 국새', wikiQuery: 'United States one-dollar bill' },
+          { kind: 'NOTE', denom: 5, label: '5 달러 지폐', design: '에이브러햄 링컨 대통령 초상화, 뒷면 링컨 기념관', wikiQuery: 'United States five-dollar bill' },
+          { kind: 'NOTE', denom: 20, label: '20 달러 지폐', design: '앤드루 잭슨 대통령 초상화, 뒷면 백악관', wikiQuery: 'United States twenty-dollar bill' },
+          { kind: 'COIN', denom: 0.25, label: '25센트 (쿼터)', design: '조지 워싱턴 옆모습과 미국 50개 주·국립공원 기념 뒷면', wikiQuery: 'Quarter United States coin' }
+        ]
+      },
+      {
+        code: 'HKD', flag: '🇭🇰', name: '홍콩 달러', symbol: 'HK$', region: '아시아',
+        isoNumeric: ['344'], coords: [114.17, 22.32], wikiQuery: 'Hong Kong dollar banknotes',
+        items: [
+          { kind: 'NOTE', denom: 10, label: '10 홍콩달러 (폴리머)', design: '보라색과 분홍색이 어우러진 반투명 플라스틱(폴리머) 지폐', wikiQuery: 'Hong Kong ten-dollar note' },
+          { kind: 'NOTE', denom: 20, label: '20 홍콩달러 지폐', design: '홍콩 딤섬과 차 문화(HSBC) 또는 지질공원 도안이 담긴 파란색 지폐', wikiQuery: 'Hong Kong twenty-dollar note' },
+          { kind: 'NOTE', denom: 100, label: '100 홍콩달러 지폐', design: '홍콩의 경극(월극) 배우와 전통 문양을 담은 붉은색 지폐', wikiQuery: 'Hong Kong one hundred-dollar note' }
+        ]
+      },
+      {
+        code: 'CNY', flag: '🇨🇳', name: '중국 위안', symbol: '¥', region: '아시아',
+        isoNumeric: ['156'], coords: [104.2, 35.8], wikiQuery: 'Renminbi banknotes',
+        items: [
+          { kind: 'NOTE', denom: 1, label: '1 위안 지폐', design: '올리브 그린 색상 지폐, 뒷면 항저우 서호의 삼담인월 풍경', wikiQuery: '1 yuan banknote' },
+          { kind: 'NOTE', denom: 10, label: '10 위안 지폐', design: '파란색 계열 지폐, 뒷면 양쯔강 삼협(취탕샤) 협곡 풍경', wikiQuery: '10 yuan banknote' },
+          { kind: 'NOTE', denom: 100, label: '100 위안 지폐', design: '붉은색 지폐, 뒷면 베이징 인민대회당 도안', wikiQuery: '100 yuan banknote' }
+        ]
+      },
+      {
+        code: 'MNT', flag: '🇲🇳', name: '몽골 투그릭', symbol: '₮', region: '아시아',
+        isoNumeric: ['496'], coords: [103.8, 46.8], wikiQuery: 'Mongolian tögrög banknotes',
+        items: [
+          { kind: 'NOTE', denom: 1000, label: '1,000 투그릭 지폐', design: '칭기즈 칸 초상화와 소욤보 문양, 뒷면 이동식 게르 수레 행렬', wikiQuery: '1000 togrog banknote' },
+          { kind: 'NOTE', denom: 5000, label: '5,000 투그릭 지폐', design: '칭기즈 칸 초상화, 뒷면 카라코룸 궁전의 은나무 분수 도안', wikiQuery: '5000 togrog banknote' },
+          { kind: 'NOTE', denom: 20000, label: '20,000 투그릭 지폐', design: '칭기즈 칸 초상화, 뒷면 몽골 기마병과 9개의 흰 깃발(둑) 도안', wikiQuery: '20000 togrog banknote' }
+        ]
+      },
+      {
+        code: 'JPY', flag: '🇯🇵', name: '일본 엔', symbol: '¥', region: '아시아',
+        isoNumeric: ['392'], coords: [138.2, 36.2], wikiQuery: 'Japanese yen banknotes',
+        items: [
+          { kind: 'NOTE', denom: 1000, label: '1,000 엔 지폐', design: '기타사토 시바사부로 초상화, 뒷면 가나가와 해변의 큰 파도(우키요에)', wikiQuery: '1000 yen note' },
+          { kind: 'NOTE', denom: 5000, label: '5,000 엔 지폐', design: '쓰다 우메코 초상화, 뒷면 등나무 꽃 도안', wikiQuery: '5000 yen note' },
+          { kind: 'COIN', denom: 500, label: '500 엔 동전', design: '오동나무 꽃과 대나무가 새겨진 크고 묵직한 바이메탈 동전', wikiQuery: '500 yen coin' }
+        ]
+      },
+      {
+        code: 'SGD', flag: '🇸🇬', name: '싱가포르 달러', symbol: 'S$', region: '아시아',
+        isoNumeric: ['702'], coords: [103.82, 1.35], wikiQuery: 'Singapore dollar banknotes',
+        items: [
+          { kind: 'NOTE', denom: 2, label: '2 싱가포르달러 (폴리머)', design: '초대 대통령 유솝 빈 이샤크 초상화, 뒷면 교육 테마 보라색 플라스틱 지폐', wikiQuery: 'Singapore 2 dollar note' },
+          { kind: 'NOTE', denom: 5, label: '5 싱가포르달러 (폴리머)', design: '초록색 플라스틱 지폐, 뒷면 싱가포르 보타닉 가든의 웅장한 템부수 나무', wikiQuery: 'Singapore 5 dollar note' },
+          { kind: 'NOTE', denom: 10, label: '10 싱가포르달러 (폴리머)', design: '붉은색 플라스틱 지폐, 뒷면 다양한 스포츠를 즐기는 사람들', wikiQuery: 'Singapore 10 dollar note' }
+        ]
+      },
+      {
+        code: 'CAD', flag: '🇨🇦', name: '캐나다 달러', symbol: 'C$', region: '북아메리카',
+        isoNumeric: ['124'], coords: [-106.3, 56.1], wikiQuery: 'Canadian dollar banknotes',
+        items: [
+          { kind: 'NOTE', denom: 5, label: '5 캐나다달러 (폴리머)', design: '파란색 플라스틱 지폐, 뒷면 국제우주정거장 로봇팔(캐나다암2)과 우주비행사', wikiQuery: 'Canadian five-dollar note' },
+          { kind: 'NOTE', denom: 10, label: '10 캐나다달러 (세로형)', design: '인권운동가 비올라 데스몬드 초상화가 세로로 디자인된 보라색 지폐', wikiQuery: 'Canadian ten-dollar note' },
+          { kind: 'COIN', denom: 2, label: '2 달러 (투니 동전)', design: '가운데 금색 원에 북극곰이 새겨진 캐나다 대표 바이메탈 동전', wikiQuery: 'Toonie' }
+        ]
+      },
+      {
+        code: 'AUD', flag: '🇦🇺', name: '호주 달러', symbol: 'A$', region: '오세아니아',
+        isoNumeric: ['036'], coords: [133.7, -25.2], wikiQuery: 'Australian dollar banknotes',
+        items: [
+          { kind: 'NOTE', denom: 5, label: '5 호주달러 (폴리머)', design: '분홍빛 보라색 플라스틱 지폐, 뒷면 캔버라 국회의사당과 호주 토종 아카시아 꽃', wikiQuery: 'Australian five-dollar note' },
+          { kind: 'NOTE', denom: 10, label: '10 호주달러 (폴리머)', design: '파란색 플라스틱 지폐, 시인 반조 패터슨과 초원 위를 달리는 말', wikiQuery: 'Australian ten-dollar note' },
+          { kind: 'COIN', denom: 1, label: '1 호주달러 동전', design: '다섯 마리의 캥거루가 뛰어노는 금빛 동전', wikiQuery: 'Australian one-dollar coin' }
+        ]
+      },
+      {
+        code: 'NZD', flag: '🇳🇿', name: '뉴질랜드 달러', symbol: 'NZ$', region: '오세아니아',
+        isoNumeric: ['554'], coords: [174.8, -40.9], wikiQuery: 'New Zealand dollar banknotes',
+        items: [
+          { kind: 'NOTE', denom: 5, label: '5 뉴질랜드달러 (폴리머)', design: '에베레스트 최초 등정가 에드먼드 힐러리 경과 뒷면 노란눈펭귄(호이호)', wikiQuery: 'New Zealand five-dollar note' },
+          { kind: 'NOTE', denom: 10, label: '10 뉴질랜드달러 (폴리머)', design: '파란색 플라스틱 지폐, 뒷면 뉴질랜드 희귀 새 푸른오리(피오)', wikiQuery: 'New Zealand ten-dollar note' },
+          { kind: 'COIN', denom: 1, label: '1 뉴질랜드달러 동전', design: '뉴질랜드의 국조 키위새와 은고사리 잎이 새겨진 금빛 동전', wikiQuery: 'New Zealand one-dollar coin' }
+        ]
+      },
+      {
+        code: 'BRL', flag: '🇧🇷', name: '브라질 헤알', symbol: 'R$', region: '남아메리카',
+        isoNumeric: ['076'], coords: [-51.9, -14.2], wikiQuery: 'Brazilian real banknotes',
+        items: [
+          { kind: 'NOTE', denom: 2, label: '2 헤알 지폐', design: '파란색 지폐, 뒷면 브라질 해안을 헤엄치는 바다거북(매부리바다거북)', wikiQuery: 'Brazilian real banknotes' },
+          { kind: 'NOTE', denom: 10, label: '10 헤알 지폐', design: '붉은색 지폐, 뒷면 아마존 열대우림의 화려한 금강앵무새(아라라)', wikiQuery: 'Brazilian real banknotes' },
+          { kind: 'NOTE', denom: 50, label: '50 헤알 지폐', design: '황갈색 지폐, 뒷면 남아메리카의 맹수 재규어(온사 핀타다)', wikiQuery: 'Brazilian real banknotes' }
+        ]
+      },
+      {
+        code: 'ARS', flag: '🇦🇷', name: '아르헨티나 페소', symbol: 'ARS$', region: '남아메리카',
+        isoNumeric: ['032'], coords: [-63.6, -38.4], wikiQuery: 'Argentine peso banknotes',
+        items: [
+          { kind: 'NOTE', denom: 100, label: '100 페소 (타루카 사슴)', design: '안데스 산맥의 희귀 사슴 타루카가 그려진 보라색 자연 테마 지폐', wikiQuery: 'Argentine peso banknotes' },
+          { kind: 'NOTE', denom: 500, label: '500 페소 (재규어)', design: '초록색 지폐, 아르헨티나 북부 정글의 재규어와 새끼 재규어 도안', wikiQuery: 'Argentine peso banknotes' },
+          { kind: 'NOTE', denom: 1000, label: '1,000 페소 (오르네로 새)', design: '주황색 지폐, 진흙으로 둥지를 짓는 아르헨티나 국조 오르네로 새', wikiQuery: 'Argentine peso banknotes' }
+        ]
+      },
+      {
+        code: 'EGP', flag: '🇪🇬', name: '이집트 파운드', symbol: 'E£', region: '아프리카',
+        isoNumeric: ['818'], coords: [30.8, 26.8], wikiQuery: 'Egyptian pound banknotes',
+        items: [
+          { kind: 'NOTE', denom: 10, label: '10 이집트파운드 (폴리머)', design: '알 파타 알 알림 모스크와 뒷면 고대 이집트 하트셉수트 여왕 석상', wikiQuery: 'Egyptian pound banknotes' },
+          { kind: 'NOTE', denom: 20, label: '20 이집트파운드 (폴리머)', design: '무함마드 알리 모스크와 뒷면 클레오파트라 여왕·고대 전차 부조', wikiQuery: 'Egyptian pound banknotes' },
+          { kind: 'NOTE', denom: 100, label: '100 이집트파운드 지폐', design: '술탄 하산 모스크와 뒷면 기자의 대스핑크스 도안', wikiQuery: 'Egyptian pound banknotes' }
+        ]
+      },
+      {
+        code: 'ZAR', flag: '🇿🇦', name: '남아공 랜드', symbol: 'R', region: '아프리카',
+        isoNumeric: ['710'], coords: [22.9, -30.5], wikiQuery: 'South African rand banknotes',
+        items: [
+          { kind: 'NOTE', denom: 10, label: '10 랜드 (코뿔소)', design: '앞면 넬슨 만델라 초상화, 뒷면 아프리카 빅5 동물 중 코뿔소 도안', wikiQuery: 'South African rand banknotes' },
+          { kind: 'NOTE', denom: 20, label: '20 랜드 (코끼리)', design: '갈색 지폐, 뒷면 아프리카 코끼리 가족 도안', wikiQuery: 'South African rand banknotes' },
+          { kind: 'NOTE', denom: 50, label: '50 랜드 (사자)', design: '붉은색 지폐, 뒷면 초원의 왕 사자 도안', wikiQuery: 'South African rand banknotes' }
+        ]
+      },
+      {
+        code: 'GBP', flag: '🇬🇧', name: '영국 파운드', symbol: '£', region: '유럽',
+        isoNumeric: ['826'], coords: [-2.5, 54.0], wikiQuery: 'Banknotes of the pound sterling',
+        items: [
+          { kind: 'NOTE', denom: 5, label: '5 파운드 (폴리머)', design: '찰스 3세 국왕 초상화와 뒷면 윈스턴 처칠 전 총리 초상화', wikiQuery: 'Bank of England £5 note' },
+          { kind: 'NOTE', denom: 10, label: '10 파운드 (폴리머)', design: '주황색 플라스틱 지폐, 뒷면 소설가 제인 오스틴 초상화', wikiQuery: 'Bank of England £10 note' },
+          { kind: 'COIN', denom: 1, label: '1 파운드 동전', design: '위조 방지를 위해 12각형 모양으로 만든 금색·은색 바이메탈 동전', wikiQuery: 'One pound coin' }
+        ]
+      },
+      {
+        code: 'CHF', flag: '🇨🇭', name: '스위스 프랑', symbol: 'CHF', region: '유럽',
+        isoNumeric: ['756'], coords: [8.2, 46.8], wikiQuery: 'Banknotes of the Swiss franc',
+        items: [
+          { kind: 'NOTE', denom: 10, label: '10 스위스프랑 (세로형)', design: '노란색 세로형 디자인, 지휘봉을 쥔 손과 스위스 정밀 철도 터널 도안', wikiQuery: 'Banknotes of the Swiss franc' },
+          { kind: 'NOTE', denom: 20, label: '20 스위스프랑 (세로형)', design: '붉은색 세로형 디자인, 프리즘을 통과하는 빛과 로카르노 영화제 스크린', wikiQuery: 'Banknotes of the Swiss franc' }
+        ]
+      },
+      {
+        code: 'TRY', flag: '🇹🇷', name: '튀르키예 리라', symbol: '₺', region: '유럽/중동',
+        isoNumeric: ['792'], coords: [35.2, 38.9], wikiQuery: 'Turkish lira banknotes',
+        items: [
+          { kind: 'NOTE', denom: 20, label: '20 리라 지폐', design: '초대 대통령 아타튀르크 초상화와 건축가 미마르 케말레틴 도안', wikiQuery: 'Turkish lira banknotes' },
+          { kind: 'NOTE', denom: 100, label: '100 리라 지폐', design: '파란색 지폐, 뒷면 오스만 궁정 음악가 이트리와 악보 도안', wikiQuery: 'Turkish lira banknotes' }
+        ]
+      },
+      {
+        code: 'AED', flag: '🇦🇪', name: 'UAE 디르함', symbol: 'AED', region: '중동',
+        isoNumeric: ['784'], coords: [53.8, 23.4], wikiQuery: 'United Arab Emirates dirham banknotes',
+        items: [
+          { kind: 'NOTE', denom: 5, label: '5 디르함 (폴리머)', design: '주황색 플라스틱 지폐, 아지만 요새와 아라비아 사막의 사원 도안', wikiQuery: 'United Arab Emirates dirham banknotes' },
+          { kind: 'NOTE', denom: 10, label: '10 디르함 (폴리머)', design: '초록색 플라스틱 지폐, 셰이크 자이드 그랜드 모스크의 웅장한 돔', wikiQuery: 'United Arab Emirates dirham banknotes' }
+        ]
+      },
+      {
+        code: 'TWD', flag: '🇹🇼', name: '대만 달러', symbol: 'NT$', region: '아시아',
+        isoNumeric: ['158'], coords: [120.9, 23.7], wikiQuery: 'New Taiwan dollar banknotes',
+        items: [
+          { kind: 'NOTE', denom: 100, label: '100 대만달러 지폐', design: '붉은색 지폐, 쑨원 초상화와 뒷면 양명산 중산루 건축물', wikiQuery: 'New Taiwan dollar banknotes' },
+          { kind: 'NOTE', denom: 500, label: '500 대만달러 지폐', design: '갈색 지폐, 대만 유소년 야구팀의 우승 환호와 대만 꽃사슴 도안', wikiQuery: 'New Taiwan dollar banknotes' }
+        ]
+      },
+      {
+        code: 'THB', flag: '🇹🇭', name: '태국 바트', symbol: '฿', region: '아시아',
+        isoNumeric: ['764'], coords: [100.9, 15.8], wikiQuery: 'Thai baht banknotes',
+        items: [
+          { kind: 'NOTE', denom: 20, label: '20 바트 (폴리머)', design: '초록색 플라스틱 지폐, 마하 와치랄롱꼰 국왕 초상화와 왕실 역사화', wikiQuery: 'Thai baht banknotes' },
+          { kind: 'NOTE', denom: 100, label: '100 바트 지폐', design: '붉은색 지폐, 태국 왕실 의전 행사와 전통 문양 도안', wikiQuery: 'Thai baht banknotes' }
+        ]
+      },
+      {
+        code: 'VND', flag: '🇻🇳', name: '베트남 동', symbol: '₫', region: '아시아',
+        isoNumeric: ['704'], coords: [108.2, 14.0], wikiQuery: 'Vietnamese đồng banknotes',
+        items: [
+          { kind: 'NOTE', denom: 10000, label: '10,000 동 (폴리머)', design: '노란색 플라스틱 지폐, 뒷면 남중국해 백호 유전 시추선 풍경', wikiQuery: 'Vietnamese đồng banknotes' },
+          { kind: 'NOTE', denom: 20000, label: '20,000 동 (폴리머)', design: '파란색 플라스틱 지폐, 뒷면 호이안 고대 도시의 일본 내원교 다리', wikiQuery: 'Vietnamese đồng banknotes' },
+          { kind: 'NOTE', denom: 500000, label: '500,000 동 (폴리머)', design: '청록색 최고액 플라스틱 지폐, 호치민 주석의 고향 생가 도안', wikiQuery: 'Vietnamese đồng banknotes' }
+        ]
+      },
+      {
+        code: 'IDR', flag: '🇮🇩', name: '인도네시아 루피아', symbol: 'Rp', region: '아시아',
+        isoNumeric: ['360'], coords: [113.9, -0.8], wikiQuery: 'Indonesian rupiah banknotes',
+        items: [
+          { kind: 'NOTE', denom: 10000, label: '10,000 루피아 지폐', design: '보라색 지폐, 파푸아의 파카스 전통 춤과 라자 암팟 산호섬 풍경', wikiQuery: 'Indonesian rupiah banknotes' },
+          { kind: 'NOTE', denom: 50000, label: '50,000 루피아 지폐', design: '파란색 지폐, 발리의 전통 무용 레공 댄스와 코모도 국립공원 풍경', wikiQuery: 'Indonesian rupiah banknotes' }
+        ]
+      },
+      {
+        code: 'PHP', flag: '🇵🇭', name: '필리핀 페소', symbol: '₱', region: '아시아',
+        isoNumeric: ['608'], coords: [121.7, 12.8], wikiQuery: 'Philippine peso banknotes',
+        items: [
+          { kind: 'NOTE', denom: 50, label: '50 페소 지폐', design: '붉은색 지폐, 뒷면 타알 화산 호수와 세계에서 가장 작은 민물고기 말리피토', wikiQuery: 'Philippine peso banknotes' },
+          { kind: 'NOTE', denom: 1000, label: '1,000 페소 (폴리머)', design: '파란색 플라스틱 지폐, 필리핀 국조 필리핀독수리와 진주 도안', wikiQuery: 'Philippine peso banknotes' }
+        ]
+      },
+      {
+        code: 'MYR', flag: '🇲🇾', name: '말레이시아 링깃', symbol: 'RM', region: '아시아',
+        isoNumeric: ['458'], coords: [101.9, 4.2], wikiQuery: 'Malaysian ringgit banknotes',
+        items: [
+          { kind: 'NOTE', denom: 1, label: '1 링깃 (폴리머)', design: '파란색 플라스틱 지폐, 뒷면 말레이시아 전통 대형 연 와우 불란', wikiQuery: 'Malaysian ringgit banknotes' },
+          { kind: 'NOTE', denom: 5, label: '5 링깃 (폴리머)', design: '초록색 플라스틱 지폐, 뒷면 보르네오 섬의 코뿔새(호른빌) 도안', wikiQuery: 'Malaysian ringgit banknotes' }
+        ]
+      },
+      {
+        code: 'INR', flag: '🇮🇳', name: '인도 루피', symbol: '₹', region: '아시아',
+        isoNumeric: ['356'], coords: [78.9, 20.5], wikiQuery: 'Indian rupee banknotes',
+        items: [
+          { kind: 'NOTE', denom: 50, label: '50 루피 지폐', design: '청록색 지폐, 마하트마 간디 초상화와 뒷면 함피의 돌전차 유적', wikiQuery: 'Indian rupee banknotes' },
+          { kind: 'NOTE', denom: 500, label: '500 루피 지폐', design: '회색 지폐, 뒷면 델리의 붉은 요새(랄 킬라)와 인도 국기 도안', wikiQuery: 'Indian rupee banknotes' }
+        ]
+      }
+    ];
 
     let state = {
       pin: '0000',
       clientId: DEFAULT_CLIENT_ID,
-      goalTitle: '새 체스 세트',
-      goalTarget: 50000,
       transactions: [],
+      fxCollection: [],
       updatedAt: null
     };
 
+    let mainMode = 'KRW';
     let isParentMode = false;
     let currentTxType = 'IN';
     let selectedCategory = '할머니 용돈';
+    let selectedCurrencyFilter = 'ALL';
+    let currentCustomPhoto = '';
+    let currentAutoWikiQuery = '';
+    let worldTopoData = null;
+    let mapZoomBehavior = null;
+    let mapSvgSelection = null;
+    const wikiImageCache = {};
+
     let accessToken = null;
     let driveFileId = null;
     let tokenClient = null;
@@ -191,13 +536,44 @@
       OUT: ['장난감/레고', '문구점', '간식/음료', '책/보드게임', '선물 사기', '기타 지출']
     };
 
+    // Wikimedia Commons 공개 API로 실제 화폐 사진 자동 검색
+    async function fetchWikiCurrencyImage(query) {
+      if (!query) return null;
+      if (wikiImageCache[query] !== undefined) return wikiImageCache[query];
+      try {
+        const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=4&prop=imageinfo&iiprop=url&iiurlwidth=360&format=json&origin=*`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data.query && data.query.pages) {
+          const pages = Object.values(data.query.pages);
+          for (const p of pages) {
+            if (p.imageinfo && p.imageinfo[0] && p.imageinfo[0].thumburl) {
+              const thumb = p.imageinfo[0].thumburl;
+              if (!thumb.endsWith('.svg.png') || pages.length === 1) {
+                wikiImageCache[query] = thumb;
+                return thumb;
+              }
+            }
+          }
+          if (pages[0]?.imageinfo?.[0]?.thumburl) {
+            wikiImageCache[query] = pages[0].imageinfo[0].thumburl;
+            return wikiImageCache[query];
+          }
+        }
+      } catch (e) {}
+      wikiImageCache[query] = null;
+      return null;
+    }
+
     function loadLocalState() {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('ian_allowance_state_v2');
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
           state = { ...state, ...parsed };
           if (!state.clientId) state.clientId = DEFAULT_CLIENT_ID;
+          if (!Array.isArray(state.transactions)) state.transactions = [];
+          if (!Array.isArray(state.fxCollection)) state.fxCollection = [];
         } catch (e) {}
       }
       render();
@@ -212,6 +588,23 @@
       }
     }
 
+    function switchMainMode(mode) {
+      mainMode = mode;
+      render();
+      if (mode === 'FX') {
+        initOrUpdateWorldMap();
+      }
+    }
+
+    function handleFabClick() {
+      if (mainMode === 'KRW') {
+        openTxModal();
+      } else {
+        openFxModal(selectedCurrencyFilter !== 'ALL' ? selectedCurrencyFilter : 'EUR');
+      }
+    }
+
+    // ==================== Google Drive API 동기화 ====================
     function handleGoogleAuth() {
       const clientId = state.clientId || DEFAULT_CLIENT_ID;
       if (!window.google || !google.accounts) {
@@ -239,7 +632,7 @@
     function updateSyncBadge(text, classes) {
       const badge = document.getElementById('sync-badge');
       badge.textContent = text;
-      badge.className = `text-xs px-2.5 py-1 rounded-full font-medium ${classes}`;
+      badge.className = `text-[11px] px-2.5 py-1 rounded-full font-semibold ${classes}`;
     }
 
     async function syncFromDrive() {
@@ -264,10 +657,17 @@
             headers: { Authorization: `Bearer ${accessToken}` }
           });
           const remoteState = await fileRes.json();
-          if (remoteState && Array.isArray(remoteState.transactions)) {
-            state = { ...state, ...remoteState, clientId: state.clientId };
+          if (remoteState) {
+            state = {
+              ...state,
+              ...remoteState,
+              clientId: state.clientId,
+              transactions: Array.isArray(remoteState.transactions) ? remoteState.transactions : [],
+              fxCollection: Array.isArray(remoteState.fxCollection) ? remoteState.fxCollection : []
+            };
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
             render();
+            if (mainMode === 'FX') initOrUpdateWorldMap();
           }
           updateSyncBadge('동기화 완료', 'bg-emerald-100 text-emerald-700');
         } else {
@@ -319,6 +719,123 @@
       }
     }
 
+    // ==================== 50m 고해상도 세계 지도 ====================
+    async function initOrUpdateWorldMap() {
+      const svgEl = document.getElementById('world-map-svg');
+      const loadingEl = document.getElementById('map-loading');
+      if (!svgEl) return;
+
+      if (!worldTopoData) {
+        try {
+          const res = await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json');
+          worldTopoData = await res.json();
+        } catch (e) {
+          if (loadingEl) loadingEl.textContent = '지도를 불러오지 못했습니다.';
+          return;
+        }
+      }
+      if (loadingEl) loadingEl.classList.add('hidden');
+
+      const ownedCodes = new Set(state.fxCollection.filter(i => (i.qty || 1) > 0).map(i => i.code));
+      const isoToCode = {};
+      CURRENCY_CATALOG.forEach(c => {
+        c.isoNumeric.forEach(iso => { isoToCode[iso] = c.code; });
+      });
+
+      const width = 420;
+      const height = 224;
+      const svg = d3.select('#world-map-svg')
+        .attr('viewBox', `0 0 ${width} ${height}`);
+      svg.selectAll('*').remove();
+      mapSvgSelection = svg;
+
+      const projection = d3.geoNaturalEarth1()
+        .scale(78)
+        .translate([width / 2 - 8, height / 2 + 12]);
+      const pathGenerator = d3.geoPath().projection(projection);
+
+      const g = svg.append('g').attr('id', 'map-zoom-layer');
+
+      mapZoomBehavior = d3.zoom()
+        .scaleExtent([1, 8])
+        .on('zoom', (event) => {
+          g.attr('transform', event.transform);
+          const k = event.transform.k;
+          g.selectAll('.pin-group').attr('transform', function() {
+            const base = d3.select(this).attr('data-base');
+            return `${base} scale(${1 / Math.pow(k, 0.65)})`;
+          });
+        });
+      svg.call(mapZoomBehavior);
+
+      const countries = topojson.feature(worldTopoData, worldTopoData.objects.countries).features
+        .filter(d => String(d.id) !== '010');
+
+      g.selectAll('path')
+        .data(countries)
+        .enter()
+        .append('path')
+        .attr('d', pathGenerator)
+        .attr('class', 'country-shape')
+        .attr('fill', d => {
+          const idStr = String(d.id).padStart(3, '0');
+          const code = isoToCode[idStr];
+          if (!code) return '#E2E8F0';
+          return ownedCodes.has(code) ? '#10B981' : '#CBD5E1';
+        })
+        .attr('stroke', '#FFFFFF')
+        .attr('stroke-width', 0.45)
+        .on('click', (event, d) => {
+          const idStr = String(d.id).padStart(3, '0');
+          const code = isoToCode[idStr];
+          if (code) setCurrencyFilter(code);
+        });
+
+      const pins = g.selectAll('.pin-group')
+        .data(CURRENCY_CATALOG)
+        .enter()
+        .append('g')
+        .attr('class', 'pin-group map-pin')
+        .attr('data-base', d => {
+          const [x, y] = projection(d.coords);
+          return `translate(${x}, ${y})`;
+        })
+        .attr('transform', d => {
+          const [x, y] = projection(d.coords);
+          return `translate(${x}, ${y})`;
+        })
+        .on('click', (event, d) => {
+          event.stopPropagation();
+          setCurrencyFilter(d.code);
+        });
+
+      pins.append('circle')
+        .attr('r', d => ownedCodes.has(d.code) ? 8.5 : 6.8)
+        .attr('fill', '#FFFFFF')
+        .attr('stroke', d => ownedCodes.has(d.code) ? '#059669' : '#94A3B8')
+        .attr('stroke-width', d => ownedCodes.has(d.code) ? 1.8 : 1)
+        .attr('opacity', d => ownedCodes.has(d.code) ? 1 : 0.85);
+
+      pins.append('text')
+        .attr('text-anchor', 'middle')
+        .attr('dy', '0.35em')
+        .attr('font-size', d => ownedCodes.has(d.code) ? '9.5px' : '7.5px')
+        .text(d => d.flag);
+    }
+
+    function zoomMap(factor) {
+      if (mapSvgSelection && mapZoomBehavior) {
+        mapSvgSelection.transition().duration(250).call(mapZoomBehavior.scaleBy, factor);
+      }
+    }
+
+    function resetMapZoom() {
+      if (mapSvgSelection && mapZoomBehavior) {
+        mapSvgSelection.transition().duration(250).call(mapZoomBehavior.transform, d3.zoomIdentity);
+      }
+    }
+
+    // ==================== 부모 모드 & PIN ====================
     function toggleParentMode() {
       if (isParentMode) {
         isParentMode = false;
@@ -334,6 +851,7 @@
       }
     }
 
+    // ==================== 원화 모달 로직 ====================
     function openTxModal() {
       document.getElementById('tx-amount').value = '';
       document.getElementById('tx-memo').value = '';
@@ -387,15 +905,14 @@
         alert('올바른 금액을 입력해주세요.');
         return;
       }
-      const newTx = {
+      state.transactions.unshift({
         id: Date.now().toString(),
         date: new Date().toISOString(),
         type: currentTxType,
         amount,
         category: selectedCategory,
         memo
-      };
-      state.transactions.unshift(newTx);
+      });
       closeModal('tx-modal');
       saveLocalState();
     }
@@ -406,86 +923,241 @@
       saveLocalState();
     }
 
-    function giveInterest(rate) {
-      const balance = getBalance();
-      if (balance <= 0) {
-        alert('잔액이 0원이라 이자를 계산할 수 없습니다.');
-        return;
-      }
-      const interest = Math.round((balance * rate) / 100) * 100;
-      if (interest <= 0) {
-        alert('지급할 이자 금액이 너무 적습니다.');
-        return;
-      }
-      if (!confirm(`현재 잔액 ${balance.toLocaleString()}원의 ${rate * 100}%인 ${interest.toLocaleString()}원을 이자로 지급할까요?`)) return;
-      state.transactions.unshift({
-        id: Date.now().toString(),
-        date: new Date().toISOString(),
-        type: 'IN',
-        amount: interest,
-        category: '엄마은행 이자',
-        memo: `저축 응원 이자 (${Math.round(rate * 100)}%)`
-      });
-      saveLocalState();
+    // ==================== 외화 컬렉션 모달 (이안이 자유 등록) ====================
+    function openFxModal(defaultCode = 'EUR', presetDenom = null) {
+      currentCustomPhoto = '';
+      const curSelect = document.getElementById('fx-currency-select');
+      curSelect.innerHTML = CURRENCY_CATALOG.map(c =>
+        `<option value="${c.code}">${c.flag} ${c.name} (${c.code} ${c.symbol}) - ${c.region}</option>`
+      ).join('');
+      curSelect.value = defaultCode || 'EUR';
+
+      document.getElementById('fx-qty').value = '1';
+      document.getElementById('fx-story').value = '';
+      onCurrencySelectChange(presetDenom);
+      document.getElementById('fx-modal').classList.remove('hidden');
     }
 
+    async function onCurrencySelectChange(presetDenom = null) {
+      const code = document.getElementById('fx-currency-select').value;
+      const cat = CURRENCY_CATALOG.find(c => c.code === code) || CURRENCY_CATALOG[0];
+      const denomSelect = document.getElementById('fx-denom-select');
+
+      denomSelect.innerHTML = cat.items.map((item, idx) =>
+        `<option value="${idx}">${item.kind === 'NOTE' ? '💵' : '🪙'} ${item.label}</option>`
+      ).join('') + `<option value="CUSTOM">✏️ 도감 외 다른 권종 직접 입력</option>`;
+
+      if (presetDenom !== null) {
+        const foundIdx = cat.items.findIndex(i => i.denom === presetDenom);
+        if (foundIdx >= 0) denomSelect.value = String(foundIdx);
+      }
+      await onDenomSelectChange();
+    }
+
+    async function onDenomSelectChange() {
+      const code = document.getElementById('fx-currency-select').value;
+      const cat = CURRENCY_CATALOG.find(c => c.code === code) || CURRENCY_CATALOG[0];
+      const val = document.getElementById('fx-denom-select').value;
+
+      if (val === 'CUSTOM') {
+        document.getElementById('fx-denomination').value = '';
+        document.getElementById('fx-design').value = '';
+        currentAutoWikiQuery = cat.wikiQuery;
+        updateModalPhotoPreview(null, '💵');
+        return;
+      }
+
+      const item = cat.items[parseInt(val, 10)];
+      document.getElementById('fx-kind').value = item.kind;
+      document.getElementById('fx-denomination').value = item.denom;
+      document.getElementById('fx-design').value = item.design;
+      currentAutoWikiQuery = item.wikiQuery || cat.wikiQuery;
+
+      if (!currentCustomPhoto) {
+        updateModalPhotoPreview(null, item.kind === 'NOTE' ? '💵' : '🪙');
+        const thumb = await fetchWikiCurrencyImage(currentAutoWikiQuery);
+        if (thumb && !currentCustomPhoto) {
+          updateModalPhotoPreview(thumb, item.kind === 'NOTE' ? '💵' : '🪙');
+        }
+      }
+    }
+
+    function updateModalPhotoPreview(imgUrl, fallbackEmoji) {
+      const box = document.getElementById('fx-preview-img-box');
+      if (imgUrl) {
+        box.innerHTML = `<img src="${imgUrl}" class="w-full h-full object-contain p-0.5" alt="화폐 미리보기" />`;
+      } else {
+        box.innerHTML = `<span class="text-2xl">${fallbackEmoji}</span>`;
+      }
+    }
+
+    function handleCustomPhotoUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const maxW = 480;
+          const scale = Math.min(1, maxW / img.width);
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          currentCustomPhoto = canvas.toDataURL('image/jpeg', 0.78);
+          updateModalPhotoPreview(currentCustomPhoto, '📷');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function submitFx() {
+      const code = document.getElementById('fx-currency-select').value;
+      const cat = CURRENCY_CATALOG.find(c => c.code === code) || CURRENCY_CATALOG[0];
+      const kind = document.getElementById('fx-kind').value;
+      const denomination = parseFloat(document.getElementById('fx-denomination').value);
+      const qty = parseInt(document.getElementById('fx-qty').value, 10) || 1;
+      const design = document.getElementById('fx-design').value.trim();
+      const story = document.getElementById('fx-story').value.trim();
+
+      if (isNaN(denomination) || denomination <= 0) {
+        alert('액면가 숫자를 정확히 입력해주세요.');
+        return;
+      }
+
+      const existing = state.fxCollection.find(
+        x => x.code === code && x.kind === kind && Number(x.denomination) === Number(denomination)
+      );
+
+      if (existing) {
+        existing.qty = (existing.qty || 1) + qty;
+        if (design) existing.design = design;
+        if (story) existing.story = story;
+        if (currentCustomPhoto) existing.customPhoto = currentCustomPhoto;
+      } else {
+        state.fxCollection.unshift({
+          id: Date.now().toString(),
+          date: new Date().toISOString(),
+          code: cat.code,
+          flag: cat.flag,
+          country: cat.name,
+          currency: cat.symbol,
+          kind,
+          denomination,
+          qty,
+          wikiQuery: currentAutoWikiQuery || cat.wikiQuery,
+          customPhoto: currentCustomPhoto,
+          design,
+          story
+        });
+      }
+
+      closeModal('fx-modal');
+      selectedCurrencyFilter = code;
+      saveLocalState();
+      initOrUpdateWorldMap();
+    }
+
+    function updateFxQty(id, delta) {
+      const item = state.fxCollection.find(x => x.id === id);
+      if (!item) return;
+      const nextQty = (item.qty || 1) + delta;
+      if (nextQty <= 0) {
+        if (confirm('수량이 0이 됩니다. 컬렉션에서 제거할까요?')) {
+          state.fxCollection = state.fxCollection.filter(x => x.id !== id);
+        } else {
+          return;
+        }
+      } else {
+        item.qty = nextQty;
+      }
+      saveLocalState();
+      initOrUpdateWorldMap();
+    }
+
+    function deleteFx(id) {
+      if (!confirm('이 외화 컬렉션 카드를 삭제할까요?')) return;
+      state.fxCollection = state.fxCollection.filter(x => x.id !== id);
+      saveLocalState();
+      initOrUpdateWorldMap();
+    }
+
+    // ==================== 설정 모달 ====================
     function openSettingsModal() {
-      document.getElementById('set-goal-title').value = state.goalTitle;
-      document.getElementById('set-goal-target').value = state.goalTarget;
       document.getElementById('set-pin').value = state.pin;
       document.getElementById('set-client-id').value = state.clientId;
       document.getElementById('settings-modal').classList.remove('hidden');
     }
 
     function saveSettings() {
-      const title = document.getElementById('set-goal-title').value.trim();
-      const target = parseInt(document.getElementById('set-goal-target').value, 10);
       const pin = document.getElementById('set-pin').value.trim();
       const cid = document.getElementById('set-client-id').value.trim();
-
-      if (title) state.goalTitle = title;
-      if (target > 0) state.goalTarget = target;
       if (/^\d{4}$/.test(pin)) state.pin = pin;
       if (cid) state.clientId = cid;
-
       closeModal('settings-modal');
       saveLocalState();
     }
 
-    function getBalance() {
-      return state.transactions.reduce((acc, tx) => {
-        return tx.type === 'IN' ? acc + tx.amount : acc - tx.amount;
-      }, 0);
-    }
-
+    // ==================== 렌더링 ====================
     function render() {
-      const balance = getBalance();
-      document.getElementById('balance-display').textContent = `${balance.toLocaleString()}원`;
+      const btnKrw = document.getElementById('mode-krw');
+      const btnFx = document.getElementById('mode-fx');
+      const viewKrw = document.getElementById('view-krw');
+      const viewFx = document.getElementById('view-fx');
+      const fabContainer = document.getElementById('fab-container');
+      const fabBtn = document.getElementById('fab-button');
 
-      const pct = Math.min(100, Math.max(0, Math.round((balance / state.goalTarget) * 100)));
-      const remaining = Math.max(0, state.goalTarget - balance);
-      document.getElementById('goal-title-display').textContent = `목표: ${state.goalTitle}`;
-      document.getElementById('goal-percent-display').textContent = `${pct}%`;
-      document.getElementById('goal-progress-bar').style.width = `${pct}%`;
-      document.getElementById('goal-remaining-display').textContent = remaining > 0 ? `목표까지 ${remaining.toLocaleString()}원 남음` : '목표 달성 완료! 🎉';
-      document.getElementById('goal-target-display').textContent = `목표액 ${state.goalTarget.toLocaleString()}원`;
+      if (mainMode === 'KRW') {
+        btnKrw.className = 'py-2.5 rounded-xl text-sm font-extrabold bg-white text-gray-900 shadow-sm transition-all';
+        btnFx.className = 'py-2.5 rounded-xl text-sm font-extrabold text-gray-500 transition-all';
+        viewKrw.classList.remove('hidden');
+        viewFx.classList.add('hidden');
+        fabBtn.textContent = '+ 용돈 입출금 기록하기';
+        fabBtn.className = 'btn-press w-full py-4 rounded-2xl bg-blue-600 text-white font-bold text-base shadow-lg shadow-blue-600/30';
+        if (isParentMode) fabContainer.classList.remove('hidden');
+        else fabContainer.classList.add('hidden');
+      } else {
+        btnFx.className = 'py-2.5 rounded-xl text-sm font-extrabold bg-white text-slate-900 shadow-sm transition-all';
+        btnKrw.className = 'py-2.5 rounded-xl text-sm font-extrabold text-gray-500 transition-all';
+        viewFx.classList.remove('hidden');
+        viewKrw.classList.add('hidden');
+        fabBtn.textContent = '+ 내 지폐 · 동전 등록하기';
+        fabBtn.className = 'btn-press w-full py-4 rounded-2xl bg-slate-900 text-white font-bold text-base shadow-lg shadow-slate-900/30';
+        fabContainer.classList.remove('hidden');
+      }
 
       const btnParent = document.getElementById('btn-parent-mode');
       const toolbar = document.getElementById('parent-toolbar');
-      const fab = document.getElementById('fab-container');
       if (isParentMode) {
         btnParent.textContent = '이안이 모드로';
         btnParent.className = 'btn-press text-xs font-semibold px-3 py-1.5 rounded-full bg-gray-900 text-white';
         toolbar.classList.remove('hidden');
-        fab.classList.remove('hidden');
       } else {
-        btnParent.textContent = '부모 모드';
+        btnParent.textContent = '🔒 부모 모드';
         btnParent.className = 'btn-press text-xs font-semibold px-3 py-1.5 rounded-full bg-white text-gray-700 border border-gray-200';
         toolbar.classList.add('hidden');
-        fab.classList.add('hidden');
       }
 
+      renderKrwView();
+      renderFxView();
+    }
+
+    function renderKrwView() {
+      let totalIn = 0;
+      let totalOut = 0;
+      state.transactions.forEach(tx => {
+        if (tx.type === 'IN') totalIn += tx.amount;
+        else totalOut += tx.amount;
+      });
+      const balance = totalIn - totalOut;
+
+      document.getElementById('balance-display').textContent = `${balance.toLocaleString()}원`;
+      document.getElementById('total-in-display').textContent = `+${totalIn.toLocaleString()}원`;
+      document.getElementById('total-out-display').textContent = `-${totalOut.toLocaleString()}원`;
       document.getElementById('tx-count').textContent = `총 ${state.transactions.length}건`;
+
       const listEl = document.getElementById('tx-list');
       if (state.transactions.length === 0) {
         listEl.innerHTML = `<div class="text-center py-8 text-sm text-gray-400">아직 기록된 용돈 내역이 없어요.</div>`;
@@ -516,6 +1188,184 @@
           </div>
         `;
       }).join('');
+    }
+
+    function renderFxView() {
+      const items = state.fxCollection || [];
+      const ownedCodes = new Set(items.filter(i => (i.qty || 1) > 0).map(i => i.code));
+      let noteCount = 0;
+      let coinCount = 0;
+      items.forEach(i => {
+        if (i.kind === 'NOTE') noteCount += (i.qty || 1);
+        else coinCount += (i.qty || 1);
+      });
+
+      const pct = Math.round((ownedCodes.size / CURRENCY_CATALOG.length) * 100);
+      document.getElementById('fx-summary-countries').textContent = `${ownedCodes.size} / ${CURRENCY_CATALOG.length}개국 수집`;
+      document.getElementById('fx-progress-bar').style.width = `${pct}%`;
+      document.getElementById('fx-summary-notes').textContent = `${noteCount}장`;
+      document.getElementById('fx-summary-coins').textContent = `${coinCount}개`;
+      document.getElementById('fx-summary-items').textContent = `${items.length}종`;
+
+      // 보유 중인 통화를 우선 앞쪽에 배치하고, 미보유 통화를 그 뒤에 정렬
+      const sortedCatalog = [...CURRENCY_CATALOG].sort((a, b) => {
+        const countA = items.filter(i => i.code === a.code).length;
+        const countB = items.filter(i => i.code === b.code).length;
+        if (countA > 0 && countB === 0) return -1;
+        if (countA === 0 && countB > 0) return 1;
+        return countB - countA;
+      });
+
+      const filterEl = document.getElementById('fx-country-filters');
+      const allChip = `
+        <button onclick="setCurrencyFilter('ALL')"
+          class="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all ${selectedCurrencyFilter === 'ALL' ? 'bg-slate-900 text-white shadow-sm' : 'bg-white text-gray-600 border border-gray-200'}">
+          전체 (${items.length})
+        </button>
+      `;
+      const catalogChips = sortedCatalog.map(c => {
+        const count = items.filter(i => i.code === c.code).length;
+        const active = selectedCurrencyFilter === c.code;
+        if (count > 0) {
+          return `
+            <button onclick="setCurrencyFilter('${c.code}')"
+              class="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-all ${active ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white text-gray-800 border border-emerald-200'}">
+              ${c.flag} ${c.name} <span class="ml-0.5 text-[10px] ${active ? 'text-emerald-100' : 'text-emerald-600'}">${count}</span>
+            </button>
+          `;
+        } else {
+          return `
+            <button onclick="setCurrencyFilter('${c.code}')"
+              class="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${active ? 'bg-slate-700 text-white' : 'bg-gray-100 text-gray-400 border border-dashed border-gray-300'}">
+              ${c.flag} ${c.name} <span class="text-[10px]">미보유</span>
+            </button>
+          `;
+        }
+      }).join('');
+      filterEl.innerHTML = allChip + catalogChips;
+
+      const filtered = selectedCurrencyFilter === 'ALL'
+        ? items
+        : items.filter(i => i.code === selectedCurrencyFilter);
+
+      const listEl = document.getElementById('fx-collection-list');
+      let html = '';
+
+      if (filtered.length > 0) {
+        html += filtered.map(item => {
+          const isNote = item.kind === 'NOTE';
+          const badgeStyle = isNote
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : 'bg-amber-50 text-amber-700 border-amber-200';
+          const badgeText = isNote ? '💵 지폐' : '🪙 동전';
+          const unitLabel = isNote ? '장' : '개';
+          const imgDomId = `fx-img-${item.id}`;
+
+          return `
+            <div class="card p-5 border border-gray-100">
+              <div class="flex justify-between items-start gap-3 mb-3">
+                <div class="flex items-center gap-3">
+                  <div id="${imgDomId}" class="w-24 h-14 rounded-xl bg-slate-100 border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
+                    ${item.customPhoto
+                      ? `<img src="${item.customPhoto}" class="w-full h-full object-cover" alt="${item.country}" />`
+                      : `<span class="text-3xl">${item.flag}</span>`}
+                  </div>
+                  <div>
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-sm font-extrabold text-gray-900">${item.flag} ${item.country}</span>
+                      <span class="text-[11px] font-bold px-2 py-0.5 rounded-md border ${badgeStyle}">${badgeText}</span>
+                    </div>
+                    <div class="text-xl font-black tracking-tight text-slate-900 mt-0.5">
+                      ${item.denomination.toLocaleString()} <span class="text-sm font-bold text-gray-500">${item.currency}</span>
+                    </div>
+                  </div>
+                </div>
+                <span class="shrink-0 text-xs font-extrabold px-2.5 py-1 rounded-full bg-slate-100 text-slate-800">
+                  보유 ${item.qty}${unitLabel}
+                </span>
+              </div>
+
+              ${item.design ? `
+                <div class="bg-slate-50 rounded-xl p-3 mb-2 text-xs text-slate-700 leading-relaxed">
+                  <span class="font-bold text-slate-900">도안 특징:</span> ${item.design}
+                </div>
+              ` : ''}
+
+              ${item.story ? `
+                <div class="text-xs text-gray-500 flex items-center gap-1.5 mt-1">
+                  <span>📍</span>
+                  <span>${item.story}</span>
+                </div>
+              ` : ''}
+
+              <div class="flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
+                <span class="text-[11px] text-gray-400 font-medium">보유 수량 조절</span>
+                <div class="flex items-center gap-1.5">
+                  <button onclick="updateFxQty('${item.id}', -1)" class="w-7 h-7 rounded-lg bg-gray-100 text-xs font-bold text-gray-700">-1</button>
+                  <button onclick="updateFxQty('${item.id}', 1)" class="w-7 h-7 rounded-lg bg-gray-100 text-xs font-bold text-gray-700">+1</button>
+                  ${isParentMode ? `<button onclick="deleteFx('${item.id}')" class="px-2.5 py-1 rounded-lg bg-red-50 text-xs font-bold text-red-500 ml-1">삭제</button>` : ''}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      if (selectedCurrencyFilter !== 'ALL') {
+        const cat = CURRENCY_CATALOG.find(c => c.code === selectedCurrencyFilter);
+        if (cat) {
+          const uncollected = cat.items.filter(
+            ci => !items.some(owned => owned.code === cat.code && owned.kind === ci.kind && Number(owned.denomination) === Number(ci.denom))
+          );
+          if (uncollected.length > 0) {
+            html += `
+              <div class="card p-5 border border-dashed border-slate-300 bg-slate-50/70">
+                <div class="flex items-center justify-between mb-3">
+                  <div class="text-xs font-extrabold text-slate-700">${cat.flag} ${cat.name} 미보유 도감 (${uncollected.length}종)</div>
+                  <span class="text-[11px] text-slate-400">눌러서 바로 등록</span>
+                </div>
+                <div class="space-y-2">
+                  ${uncollected.map(u => `
+                    <div class="flex items-center justify-between bg-white p-3 rounded-xl border border-gray-200/80">
+                      <div class="pr-2">
+                        <div class="text-xs font-extrabold text-gray-800">${u.kind === 'NOTE' ? '💵' : '🪙'} ${u.label}</div>
+                        <div class="text-[11px] text-gray-400 line-clamp-1 mt-0.5">${u.design}</div>
+                      </div>
+                      <button onclick="openFxModal('${cat.code}', ${u.denom})" class="shrink-0 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">
+                        + 등록
+                      </button>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          }
+        }
+      } else if (filtered.length === 0) {
+        html = `
+          <div class="card p-10 text-center">
+            <div class="text-3xl mb-2">🌍</div>
+            <div class="text-sm font-bold text-gray-700 mb-1">아직 등록된 외화가 없어요</div>
+            <div class="text-xs text-gray-400">아래 버튼이나 지도 위의 나라를 눌러 첫 화폐를 등록해 보세요!</div>
+          </div>
+        `;
+      }
+
+      listEl.innerHTML = html;
+
+      filtered.forEach(async (item) => {
+        if (item.customPhoto) return;
+        const thumb = await fetchWikiCurrencyImage(item.wikiQuery);
+        const box = document.getElementById(`fx-img-${item.id}`);
+        if (thumb && box) {
+          box.innerHTML = `<img src="${thumb}" class="w-full h-full object-contain p-0.5" alt="${item.country}" />`;
+        }
+      });
+    }
+
+    function setCurrencyFilter(code) {
+      selectedCurrencyFilter = code;
+      renderFxView();
     }
 
     loadLocalState();
