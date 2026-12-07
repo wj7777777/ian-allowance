@@ -945,9 +945,9 @@
           <div class="flex-1 min-w-0"><div class="text-lg font-black">${unitLabel(i.code, i.denom)}</div>
             <div class="text-[13px] text-amber-700 font-bold">우리 돈 ${krwText(i.code, i.denom)}</div>
             <div class="text-[13px] text-gray-500 truncate">${i.kind === 'NOTE' ? '지폐' : '동전'}${i.story ? ' · ' + esc(i.story) : ''}</div></div>
-          <div class="flex items-center gap-1 shrink-0">${parent ? `<button data-qty="${i.id}" data-d="-1" class="w-10 h-10 rounded-xl bg-gray-100 text-lg font-bold">−</button>` : ''}
-            <span class="${parent ? 'w-9' : 'px-3 py-2 rounded-xl bg-slate-100'} text-center text-base font-extrabold">${i.qty}${i.kind === 'NOTE' ? '장' : '개'}</span>
-            ${parent ? `<button data-qty="${i.id}" data-d="1" class="w-10 h-10 rounded-xl bg-gray-100 text-lg font-bold">+</button>` : ''}</div></div>`).join('')}</div>`;
+          ${(() => { const can = canEditFx(i); return `<div class="flex items-center gap-1 shrink-0">${can ? `<button data-qty="${i.id}" data-d="-1" class="w-10 h-10 rounded-xl bg-gray-100 text-lg font-bold">−</button>` : ''}
+            <span class="${can ? 'w-9' : 'px-3 py-2 rounded-xl bg-slate-100'} text-center text-base font-extrabold">${i.qty}${i.kind === 'NOTE' ? '장' : '개'}</span>
+            ${can ? `<button data-qty="${i.id}" data-d="1" class="w-10 h-10 rounded-xl bg-gray-100 text-lg font-bold">+</button>` : ''}</div>`; })()}</div>`).join('')}</div>`;
     }).join('');
   }
 
@@ -1050,6 +1050,8 @@
     $('party-ok').onclick = () => p.classList.add('hidden');
   }
 
+  // 수량 고치기·빼기: 엄마·아빠는 모두, 이안이는 사진을 올리지 않은 것만
+  const canEditFx = i => !!i && (parent || !i.photo);
   function changeQty(id, d) {
     const i = S.fx.find(x => x.id === id);
     if (i.qty + d <= 0) {
@@ -1496,7 +1498,7 @@
     else if (b.dataset.approve) approveReq(b.dataset.approve);
     else if (b.dataset.decline) declineReq(b.dataset.decline);
     else if (b.dataset.country) countrySheet(b.dataset.country);
-    else if (b.dataset.qty && parent) changeQty(b.dataset.qty, Number(b.dataset.d));
+    else if (b.dataset.qty && canEditFx(S.fx.find(x => x.id === b.dataset.qty))) changeQty(b.dataset.qty, Number(b.dataset.d));
   });
   render();
   (async () => {
