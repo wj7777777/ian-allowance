@@ -967,7 +967,7 @@
         <div class="flex justify-center h-16 items-center ${h ? '' : 'grayscale opacity-60'}">${moneySVG(c, it.kind, it.denom, it.design, it.kind === 'COIN' ? 'w-16 h-16' : 'w-28 h-16')}</div>
         <div class="text-[15px] font-bold mt-1.5">${it.label}</div>
         <div class="text-[13px] text-amber-700 font-semibold">${krwText(code, it.denom)}</div>
-        <div class="text-[13px] ${h ? 'text-emerald-700 font-bold' : 'text-gray-400'}">${h ? `${h.qty}${it.kind === 'NOTE' ? '장' : '개'} 있어요 · 더 넣기` : '+ 등록하기'}</div></button>`; }).join('')}
+        <div class="text-[13px] ${h ? 'text-emerald-700 font-bold' : 'text-gray-400'}">${h ? `${h.qty}${it.kind === 'NOTE' ? '장' : '개'} 있어요 · 고치기` : '+ 등록하기'}</div></button>`; }).join('')}
         ${extra.map(o => `<div class="rounded-2xl p-3 text-center bg-emerald-50 border-2 border-emerald-400"><div class="flex justify-center h-16 items-center">${itemPic(o, o.kind === 'COIN' && !o.photo ? 'w-16 h-16' : 'w-28 h-16')}</div><div class="text-[15px] font-bold mt-1.5">${unitLabel(o.code, o.denom)}</div><div class="text-[13px] text-emerald-700 font-bold">${o.qty}${o.kind === 'NOTE' ? '장' : '개'} 있어요</div></div>`).join('')}
         <button data-pick="CUSTOM" class="press rounded-2xl p-3 text-center bg-white border border-gray-300 flex flex-col items-center justify-center min-h-[140px]"><div class="text-3xl">✏️</div><div class="text-[15px] font-bold mt-1">도감에 없는 돈</div></button>
       </div>`);
@@ -976,20 +976,24 @@
 
   function addSheet(code, pick) {
     const c = cat(code), custom = pick === 'CUSTOM', it = custom ? null : c.items[Number(pick)];
-    let qty = 1, kind = it ? it.kind : 'NOTE', photo = '', photoBlob = null, story = '';
+    // 이미 가진 돈이면 "더 넣기"가 아니라 지금 장수를 고치는 화면 (0으로 줄이면 빼기)
+    const ex = it ? FX().find(o => o.code === code && o.kind === it.kind && o.denom === it.denom) : null;
+    const minQ = ex ? (canEditFx(ex) ? 0 : ex.qty) : 1;
+    let qty = ex ? ex.qty : 1, kind = it ? it.kind : 'NOTE', photo = '', photoBlob = null, story = ex ? (ex.story || '') : '';
     openSheet(custom ? `${c.flag} 도감에 없는 돈` : `${c.flag} ${it.label}`, `
       <div id="a-pic" class="flex justify-center items-center h-28 mb-2"></div>
       ${it ? `<p class="text-center text-lg font-extrabold text-amber-700 mb-1">우리 돈으로 ${krwText(code, it.denom)}</p><p class="text-[15px] text-gray-600 text-center mb-4">${esc(it.design)}</p>` : `
         <div class="grid grid-cols-2 gap-2 mb-3"><button data-kind="NOTE" class="py-3 rounded-xl font-bold border">💵 지폐</button><button data-kind="COIN" class="py-3 rounded-xl font-bold border">🪙 동전</button></div>
         <label class="block text-sm font-bold text-gray-500 mb-1">얼마짜리야? (${esc(c.symbol)})</label>
         <input id="a-denom" type="number" inputmode="decimal" placeholder="숫자만" class="w-full text-2xl font-extrabold p-3 bg-gray-50 rounded-xl border border-gray-200 mb-4">`}
-      <div class="flex items-center justify-between bg-gray-50 rounded-2xl p-3 mb-4"><span class="text-base font-bold">몇 ${kind === 'NOTE' ? '장' : '개'}?</span>
-        <div class="flex items-center gap-2"><button data-q="-1" class="w-12 h-12 rounded-xl bg-white border text-2xl font-bold">−</button><span id="a-qty" class="w-10 text-center text-2xl font-black">1</span><button data-q="1" class="w-12 h-12 rounded-xl bg-white border text-2xl font-bold">+</button></div></div>
+      ${ex ? `<p class="text-center text-[15px] font-bold text-emerald-700 mb-2">지금 ${ex.qty}${kind === 'NOTE' ? '장' : '개'} 있어요${canEditFx(ex) ? ' · 잘못 넣었으면 줄여요' : ''}</p>` : ''}
+      <div class="flex items-center justify-between bg-gray-50 rounded-2xl p-3 mb-4"><span class="text-base font-bold">${ex ? '모두 몇' : '몇'} ${kind === 'NOTE' ? '장' : '개'}?</span>
+        <div class="flex items-center gap-2"><button data-q="-1" class="w-12 h-12 rounded-xl bg-white border text-2xl font-bold">−</button><span id="a-qty" class="w-10 text-center text-2xl font-black">${qty}</span><button data-q="1" class="w-12 h-12 rounded-xl bg-white border text-2xl font-bold">+</button></div></div>
       <div class="text-sm font-bold text-gray-500 mb-1.5">어디서 받았어? (안 골라도 돼요)</div>
       <div class="flex flex-wrap gap-1.5 mb-2">${['여행에서','선물 받았어요','대회에서','친구랑 바꿨어요'].map(s => `<button data-story="${s}" class="px-3 py-2 rounded-full text-sm font-bold border bg-white border-gray-200">${s}</button>`).join('')}</div>
       <input id="a-story" type="text" placeholder="직접 적어도 돼요" class="w-full text-base p-3 bg-gray-50 rounded-xl border border-gray-200 mb-3">
       <label class="flex items-center justify-center gap-1.5 w-full py-3 rounded-xl bg-slate-100 text-sm font-bold cursor-pointer mb-5">📷 내가 찍은 사진으로 바꾸기<input id="a-photo" type="file" accept="image/*" class="hidden"></label>
-      <button id="a-save" class="press w-full py-4 rounded-xl bg-slate-900 text-white font-bold text-lg">내 도감에 넣기</button>`);
+      <button id="a-save" class="press w-full py-4 rounded-xl bg-slate-900 text-white font-bold text-lg">${ex ? '저장하기' : '내 도감에 넣기'}</button>`);
     const denomNow = () => it ? it.denom : parseFloat(($('a-denom') || {}).value) || 0;
     const paint = () => {
       const d = denomNow();
@@ -1011,7 +1015,12 @@
     };
     $('sheet').onclick = async e => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.q) { qty = Math.max(1, qty + Number(b.dataset.q)); paint(); }
+      if (b.dataset.q) {
+        qty = Math.max(minQ, qty + Number(b.dataset.q));
+        if (ex && !canEditFx(ex) && Number(b.dataset.q) < 0 && qty === minQ) toast('사진을 올린 돈은 엄마·아빠가 줄일 수 있어요');
+        paint();
+        $('a-save').textContent = ex && qty === 0 ? '도감에서 빼기' : ex ? '저장하기' : '내 도감에 넣기';
+      }
       if (b.dataset.kind) { kind = b.dataset.kind; paint(); }
       if (b.dataset.story) { story = story === b.dataset.story ? '' : b.dataset.story; $('a-story').value = ''; paint(); }
       if (b.id === 'a-save') {
@@ -1019,6 +1028,11 @@
         const typed = $('a-story').value.trim();
         let key = '';
         if (photoBlob) { key = 'local:' + uid(); await idb.put('pending', key, photoBlob); photoURL[key] = photo; }
+        if (ex) {
+          if (qty === 0) { ask('도감에서 뺄까요?', `${c.name} ${unitLabel(code, ex.denom)}을(를) 도감에서 빼요.`, '빼기', () => { ex.deleted = true; ex.qty = 0; ex.updatedAt = now(); closeSheet(); save(); toast('도감에서 뺐어요'); }, true); return; }
+          ex.qty = qty; if (typed || story) ex.story = typed || story; if (key) ex.photo = key; ex.updatedAt = now();
+          closeSheet(); save(); toast('고쳤어요'); return;
+        }
         addFx({code, kind, denom: d, qty, story: typed || story, photo: key});
       }
     };
