@@ -271,17 +271,29 @@
   const krwOf = (code, denom) => (RATES[code] || 0) * denom;
   const roundKrw = v => v < 1000 ? Math.round(v / 10) * 10 : v < 100000 ? Math.round(v / 100) * 100 : Math.round(v / 1000) * 1000;
   const krwText = (code, denom) => RATES[code] ? `약 ${fmt(roundKrw(krwOf(code, denom)))}원` : '';
+  let RATE_SRC = '';   // 'er' = ExchangeRate-API (출처 표시 필요), 'fx' = fawazahmed0 currency-api
   (async () => {
-    const KEY_R = 'ian_bank_rates_v1';
-    try { const c = JSON.parse(localStorage.getItem(KEY_R) || 'null'); if (c && c.rates) { Object.assign(RATES, c.rates); RATE_DATE = c.date; } if (c && c.date === today()) return; } catch (e) {}
+    const KEY_R = 'ian_bank_rates_v2';
+    try { const c = JSON.parse(localStorage.getItem(KEY_R) || 'null'); if (c && c.rates) { Object.assign(RATES, c.rates); RATE_DATE = c.date; RATE_SRC = c.src || ''; } if (c && c.date === today()) return; } catch (e) {}
+    const getJSON = async url => { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); };
+    let next = null, src = '';
+    // 1) ExchangeRate-API: 하루 한 번 갱신, 키 없음
     try {
-      const r = await fetch('https://open.er-api.com/v6/latest/KRW'); const j = await r.json();
-      if (j.result !== 'success' || !j.rates) return;
-      const next = {}; Object.keys(RATES).forEach(k => { if (j.rates[k] > 0) next[k] = 1 / j.rates[k]; });
-      Object.assign(RATES, next); RATE_DATE = today();
-      try { localStorage.setItem(KEY_R, JSON.stringify({date: RATE_DATE, rates: next})); } catch (e) {}
-      if (typeof render === 'function') render();
+      const j = await getJSON('https://open.er-api.com/v6/latest/KRW');
+      if (j.result === 'success' && j.rates) { next = {}; Object.keys(RATES).forEach(k => { if (j.rates[k] > 0) next[k] = 1 / j.rates[k]; }); src = 'er'; }
     } catch (e) {}
+    // 2) 예비: fawazahmed0 currency-api (jsDelivr → Cloudflare)
+    if (!next) for (const url of ['https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/krw.min.json', 'https://latest.currency-api.pages.dev/v1/currencies/krw.min.json']) {
+      try {
+        const j = await getJSON(url), m = j.krw || {};
+        const n = {}; Object.keys(RATES).forEach(k => { const v = m[k.toLowerCase()]; if (v > 0) n[k] = 1 / v; });
+        if (Object.keys(n).length) { next = n; src = 'fx'; break; }
+      } catch (e) {}
+    }
+    if (!next || !Object.keys(next).length) return;   // 둘 다 실패하면 기본값 그대로
+    Object.assign(RATES, next); RATE_DATE = today(); RATE_SRC = src;
+    try { localStorage.setItem(KEY_R, JSON.stringify({date: RATE_DATE, rates: next, src})); } catch (e) {}
+    if (typeof render === 'function') render();
   })();
   const now = () => Date.now();
   const FX = () => S.fx.filter(i => !i.deleted);
@@ -842,7 +854,9 @@
     $('fx-notes').textContent = `${notes}장`; $('fx-coins').textContent = `${coins}개`;
     const total = FX().reduce((x, i) => x + krwOf(i.code, i.denom) * i.qty, 0);
     $('fx-krw').textContent = `약 ${fmt(roundKrw(total))}원`;
-    $('fx-rate-date').textContent = `${Number(RATE_DATE.slice(5, 7))}월 ${Number(RATE_DATE.slice(8, 10))}일 환율로 대략 계산했어요. 환율은 날마다 조금씩 바뀌어요`;
+    $('fx-rate-date').innerHTML = `${Number(RATE_DATE.slice(5, 7))}월 ${Number(RATE_DATE.slice(8, 10))}일 환율로 대략 계산했어요. 환율은 날마다 조금씩 바뀌어요`
+      + (RATE_SRC === 'er' ? ` · <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener" class="underline">Rates By Exchange Rate API</a>`
+        : RATE_SRC === 'fx' ? ` · 환율 출처 <a href="https://github.com/fawazahmed0/exchange-api" target="_blank" rel="noopener" class="underline">currency-api</a>` : '');
 
     const earned = earnedBadges();
     const all = [...REGIONS.map(r => [r.badge, r.icon]), ['5개 나라','🥉'], ['10개 나라','🥈'], ['25개 나라','🏆']];
